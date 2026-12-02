@@ -1,8 +1,10 @@
 // ReSharper disable NotAccessedPositionalProperty.Global
 
+using System.Security.Claims;
 using Catalog.Api.Features.Materials.Helpers;
 using Catalog.Database;
 using Catalog.Database.Enums;
+using Core.BaseEnums;
 using Core.CQRS;
 
 namespace Catalog.Api.Features.Materials.ForVekLk;
@@ -22,13 +24,14 @@ public sealed record CuttingMaterialCatalogItemDto(
     [property: Description("GUID миниатюры: 240 пикселей, иначе 480")] Guid? Image,
     [property: Description("Комментарии для клиента")] string[] ClientComments,
     [property: Description("Материал есть в наличии")] bool InStock,
-    [property: Description("Признак цены поставщика; true также при выключенной связи")] bool IsSupplierPrice);
+    [property: Description("Признак цены поставщика; true также при выключенной связи")] bool IsSupplierPrice,
+    [property: Description("Цена за лист для текущего типа клиента, руб.; null, если тип клиента не определён")] decimal? Price);
 
 public sealed record CuttingMaterialCatalogCategoryDto(
     [property: Description("Id")] int Id,
     [property: Description("Название")] string Name);
 
-public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbContext)
+public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbContext, IHttpContextAccessor httpContextAccessor)
     : IQueryHandler<GetCuttingMaterialCatalogQuery, GetCuttingMaterialCatalogQueryResult>
 {
     public async Task<GetCuttingMaterialCatalogQueryResult> Handle(GetCuttingMaterialCatalogQuery query, CancellationToken ct)
@@ -62,14 +65,30 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                     .FirstOrDefault()
             })
             .ToArrayAsync(ct);
+        var priceType = httpContextAccessor.HttpContext?.User.FindFirstValue("price_type");
+        var hasClientPrice = priceType is nameof(PriceTypeEnum.CUSTOM) or nameof(PriceTypeEnum.MEBEL) or nameof(PriceTypeEnum.KEY);
+        var percentages = materials.Length > 0 && hasClientPrice
+            ? MaterialClientPricePercentages.From(await dbContext.PricePercentages.AsNoTracking()
+                .Where(percentage => percentage.AppliesTo == PricePercentageTargetEnum.MATERIAL)
+                .ToDictionaryAsync(percentage => percentage.Key, percentage => percentage.Value, ct))
+            : null;
         var categoryGroups = materials
             .GroupBy(x => new { x.CategoryId, x.CategoryName, x.CategoryOrderByCol })
             .OrderBy(x => x.Key.CategoryOrderByCol)
             .ToArray();
-        var items = categoryGroups.SelectMany(group => group).Select(x => new CuttingMaterialCatalogItemDto(
-            x.Id,
-            MaterialNameHelper.GetFullName(x.Material),
-            x.Article, x.CategoryId, x.Count, x.Image, x.ClientComments, x.InStock, x.IsSupplierPrice)).ToArray();
+        var items = categoryGroups.SelectMany(group => group).Select(x =>
+        {
+            var prices = percentages?.GetPrices(x.Material.Price, x.Material.StroydvorPrice);
+            var price = priceType switch
+            {
+                nameof(PriceTypeEnum.CUSTOM) => prices?.PrivateClientPrice,
+                nameof(PriceTypeEnum.MEBEL) => prices?.WholesaleClientPrice,
+                nameof(PriceTypeEnum.KEY) => prices?.IndividualClientPrice,
+                _ => null
+            };
+            return new CuttingMaterialCatalogItemDto(x.Id, MaterialNameHelper.GetFullName(x.Material),
+                x.Article, x.CategoryId, x.Count, x.Image, x.ClientComments, x.InStock, x.IsSupplierPrice, price);
+        }).ToArray();
         var categories = categoryGroups
             .Select(x => new CuttingMaterialCatalogCategoryDto(x.Key.CategoryId, x.Key.CategoryName))
             .ToArray();

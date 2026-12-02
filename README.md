@@ -40,7 +40,10 @@ Cookie__DomainName=.debug.feach.ru dotnet run --project catalog-api/Catalog.Api/
 Провайдер `Vek` меняет только хранилище ключей, данные каталога остаются в PostgreSQL.
 CORS дополнительно разрешает точный мобильный origin `capacitor://localhost`.
 
-Фоновая синхронизация Стройдвора управляется `StroydvorPriceSync:Enabled`; локально она отключена.
+Фоновая синхронизация материалов и кромок Стройдвора использует общее расписание
+`StroydvorPriceSync` и управляется `StroydvorPriceSync:Enabled`; локально она отключена.
+В публикации ВЕК `RunOnStartup=true` дополнительно запускает оба обновления при каждом старте API,
+после чего действует прежнее расписание. По умолчанию `RunOnStartup=false`.
 Не включайте её в проверках, которым не требуется обращение к поставщику.
 
 Документация API включена в Development: `/scalar`, `/swagger` и `/swagger/v1/swagger.json`.
