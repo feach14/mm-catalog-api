@@ -1,7 +1,7 @@
 using Catalog.Api.Features.Exports.Dto;
 using Catalog.Api.Infrastructure.Excel;
 using Catalog.Database;
-using Core.BaseEnums;
+using Core.BaseEnums.Helpers;
 using Core.CQRS;
 
 namespace Catalog.Api.Features.Materials.ForAdmin;
@@ -127,18 +127,7 @@ public sealed class ExportMaterialsForAdminQueryHandler(CatalogDbContext dbConte
                 "height" => row.Height,
                 "price" => row.Price,
                 "count" => row.Count,
-                "countType" => row.CountTypeEnum switch
-                {
-                    CountTypeEnum.M2 => "м²",
-                    CountTypeEnum.PM => "пог. м",
-                    CountTypeEnum.SHT => "шт.",
-                    CountTypeEnum.PERCENT => "%",
-                    CountTypeEnum.LIST => "лист",
-                    CountTypeEnum.PACK => "упаковка",
-                    CountTypeEnum.FIX => "фиксированная",
-                    CountTypeEnum.KG => "кг",
-                    _ => row.CountTypeEnum.ToString()
-                },
+                "countType" => row.CountTypeEnum.GetDescription(),
                 "externalLink" => row.ExternalLink,
                 "stroydvorProductId" => row.StroydvorProductId,
                 "stroydvorArticle" => row.StroydvorArticle,

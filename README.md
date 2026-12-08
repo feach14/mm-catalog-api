@@ -38,7 +38,7 @@ Cookie__DomainName=.debug.feach.ru dotnet run --project catalog-api/Catalog.Api/
 приложения Data Protection: `CookieName(DomainName)`. Данные каталога и ключи используют
 независимые подключения; для локальной разработки оба должны указывать на `mm-debug`.
 Провайдер `Vek` меняет только хранилище ключей, данные каталога остаются в PostgreSQL.
-CORS дополнительно разрешает точный мобильный origin `capacitor://localhost`.
+CORS дополнительно разрешает точные мобильные origins `capacitor://localhost` (iOS) и `https://localhost` (Android).
 
 Фоновая синхронизация материалов и кромок Стройдвора использует общее расписание
 `StroydvorPriceSync` и управляется `StroydvorPriceSync:Enabled`; локально она отключена.
