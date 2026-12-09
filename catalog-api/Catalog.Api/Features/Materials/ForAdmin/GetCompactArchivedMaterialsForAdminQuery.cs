@@ -39,6 +39,12 @@ public sealed class GetCompactArchivedMaterialsForAdminQueryHandler(CatalogDbCon
                     .OrderBy(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240 ? 0 : 1)
                     .Select(image => (Guid?)image.Guid)
                     .FirstOrDefault(),
+                x.Images
+                    .Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240
+                        || image.ImageType == MaterialImageTypeEnum.Thumbnail480)
+                    .OrderBy(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240 ? 0 : 1)
+                    .Select(image => image.IsNearWhite)
+                    .FirstOrDefault(),
                 x.ExternalLink,
                 x.StroydvorEnabled,
                 x.StroydvorProductId,

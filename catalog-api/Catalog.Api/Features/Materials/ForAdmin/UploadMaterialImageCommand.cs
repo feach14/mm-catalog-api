@@ -1,4 +1,5 @@
 using Catalog.Api.Features.Materials.ForAdmin.Dto;
+using Catalog.Api.Features.Materials.Helpers;
 using Catalog.Database;
 using Catalog.Database.Entities;
 using Catalog.Database.Enums;
@@ -71,7 +72,8 @@ public class UploadMaterialImageCommandHandler(CatalogDbContext dbContext)
             FileName = command.File.FileName,
             FileGuid = Guid.NewGuid(),
             ContentType = contentType,
-            ImageType = command.ImageType
+            ImageType = command.ImageType,
+            IsNearWhite = ImageNearWhiteAnalyzer.IsNearWhite(data)
         };
 
         await dbContext.ImageCache.AddAsync(new ImageCache
@@ -80,7 +82,8 @@ public class UploadMaterialImageCommandHandler(CatalogDbContext dbContext)
             FileName = cachedFile.FileName,
             ContentType = cachedFile.ContentType,
             Data = data,
-            ImageType = cachedFile.ImageType
+            ImageType = cachedFile.ImageType,
+            IsNearWhite = cachedFile.IsNearWhite
         }, ct);
         await dbContext.SaveChangesAsync(ct);
 

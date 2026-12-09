@@ -193,7 +193,8 @@ public class UpdateMaterialCommandHandler(
             ContentType = cachedFile.ContentType,
             Guid = cachedFile.Guid,
             MaterialId = material.Id,
-            ImageType = imageType
+            ImageType = imageType,
+            IsNearWhite = cachedFile.IsNearWhite
         });
         dbContext.ImageCache.Remove(cachedFile);
         return currentImage?.Guid;
@@ -323,7 +324,8 @@ public class UpdateMaterialCommandHandler(
             ContentType = cachedFile.ContentType,
             Guid = cachedFile.Guid,
             ArchivedMaterialId = material.Id,
-            ImageType = imageType
+            ImageType = imageType,
+            IsNearWhite = cachedFile.IsNearWhite
         });
         dbContext.ImageCache.Remove(cachedFile);
         return currentImage?.Guid;

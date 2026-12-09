@@ -28,7 +28,7 @@ public class GetMaterialImageQueryHandler(CatalogDbContext dbContext, IMemoryCac
 
         var image = await dbContext.MaterialImages.AsNoTracking()
             .Where(x => x.Guid == query.FileGuid)
-            .Select(x => new { x.Data, x.Guid, x.ContentType, x.ImageType })
+            .Select(x => new { x.Data, x.Guid, x.ContentType, x.ImageType, x.IsNearWhite })
             .FirstOrDefaultAsync(ct);
 
         if (image is null)
@@ -40,7 +40,8 @@ public class GetMaterialImageQueryHandler(CatalogDbContext dbContext, IMemoryCac
             Guid = image.Guid,
             ContentType = image.ContentType,
             FileName = image.Guid.ToString(),
-            ImageType = image.ImageType
+            ImageType = image.ImageType,
+            IsNearWhite = image.IsNearWhite
         });
 
         return new GetMaterialImageQueryResult(image.Data, image.ContentType);

@@ -31,6 +31,7 @@ public sealed record GetCompactMaterialsForAdminQueryItem(
     [property: Description("Скрыть на сайте")] bool H,
     [property: Description("Не показывать цену на сайте")] bool Hp,
     [property: Description("GUID миниатюры: 240 пикселей, иначе 480")] Guid? Im,
+    [property: Description("Центральная область миниатюры белая или близкая к белой")] bool IsNearWhite,
     [property: Description("Ссылка на внешний источник")] string? El,
     [property: Description("Связь со Стройдвором включена")] bool StroydvorEnabled,
     [property: Description("Id товара Стройдвора")] int? Spid,
@@ -69,6 +70,12 @@ public sealed class GetCompactMaterialsForAdminQueryHandler(CatalogDbContext dbC
                         || image.ImageType == MaterialImageTypeEnum.Thumbnail480)
                     .OrderBy(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240 ? 0 : 1)
                     .Select(image => (Guid?)image.Guid)
+                    .FirstOrDefault(),
+                x.Images
+                    .Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240
+                        || image.ImageType == MaterialImageTypeEnum.Thumbnail480)
+                    .OrderBy(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240 ? 0 : 1)
+                    .Select(image => image.IsNearWhite)
                     .FirstOrDefault(),
                 x.ExternalLink,
                 x.StroydvorEnabled,

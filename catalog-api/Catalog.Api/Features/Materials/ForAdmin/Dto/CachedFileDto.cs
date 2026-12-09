@@ -15,4 +15,7 @@ public class CachedFileDto
 
     [Description("Назначение изображения")]
     public required MaterialImageTypeEnum ImageType { get; init; }
+
+    [Description("Центральная область изображения белая или близкая к белой")]
+    public required bool IsNearWhite { get; init; }
 }

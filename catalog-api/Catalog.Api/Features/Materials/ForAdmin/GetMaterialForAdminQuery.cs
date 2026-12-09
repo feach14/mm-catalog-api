@@ -71,7 +71,8 @@ public class GetMaterialForAdminQueryHandler(CatalogDbContext dbContext) : IQuer
                         .Select(image => new MaterialImageMetadataDto
                         {
                             ContentType = image.ContentType,
-                            Size = image.Data.Length
+                            Size = image.Data.Length,
+                            IsNearWhite = image.IsNearWhite
                         })
                         .SingleOrDefault(),
                     Thumbnail240 = x.Images
@@ -83,7 +84,8 @@ public class GetMaterialForAdminQueryHandler(CatalogDbContext dbContext) : IQuer
                         .Select(image => new MaterialImageMetadataDto
                         {
                             ContentType = image.ContentType,
-                            Size = image.Data.Length
+                            Size = image.Data.Length,
+                            IsNearWhite = image.IsNearWhite
                         })
                         .SingleOrDefault(),
                     Thumbnail480 = x.Images
@@ -95,7 +97,8 @@ public class GetMaterialForAdminQueryHandler(CatalogDbContext dbContext) : IQuer
                         .Select(image => new MaterialImageMetadataDto
                         {
                             ContentType = image.ContentType,
-                            Size = image.Data.Length
+                            Size = image.Data.Length,
+                            IsNearWhite = image.IsNearWhite
                         })
                         .SingleOrDefault()
                 },
@@ -152,7 +155,8 @@ public class GetMaterialForAdminQueryHandler(CatalogDbContext dbContext) : IQuer
                         .Select(image => new MaterialImageMetadataDto
                         {
                             ContentType = image.ContentType,
-                            Size = image.Data.Length
+                            Size = image.Data.Length,
+                            IsNearWhite = image.IsNearWhite
                         })
                         .SingleOrDefault(),
                     Thumbnail240 = x.Images
@@ -164,7 +168,8 @@ public class GetMaterialForAdminQueryHandler(CatalogDbContext dbContext) : IQuer
                         .Select(image => new MaterialImageMetadataDto
                         {
                             ContentType = image.ContentType,
-                            Size = image.Data.Length
+                            Size = image.Data.Length,
+                            IsNearWhite = image.IsNearWhite
                         })
                         .SingleOrDefault(),
                     Thumbnail480 = x.Images
@@ -176,7 +181,8 @@ public class GetMaterialForAdminQueryHandler(CatalogDbContext dbContext) : IQuer
                         .Select(image => new MaterialImageMetadataDto
                         {
                             ContentType = image.ContentType,
-                            Size = image.Data.Length
+                            Size = image.Data.Length,
+                            IsNearWhite = image.IsNearWhite
                         })
                         .SingleOrDefault()
                 },

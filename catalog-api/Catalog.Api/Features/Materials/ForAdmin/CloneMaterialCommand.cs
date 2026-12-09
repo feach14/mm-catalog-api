@@ -103,7 +103,8 @@ public sealed class CloneMaterialCommandHandler(CatalogDbContext dbContext, ICat
                     Guid = Guid.NewGuid(),
                     ContentType = image.ContentType,
                     Data = [.. image.Data],
-                    ImageType = image.ImageType
+                    ImageType = image.ImageType,
+                    IsNearWhite = image.IsNearWhite
                 });
 
             foreach (var comment in sourceComments)

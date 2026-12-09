@@ -674,6 +674,10 @@ namespace Catalog.Database.Migrations
                         .HasDefaultValue("Original")
                         .HasColumnName("image_type");
 
+                    b.Property<bool>("IsNearWhite")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_near_white");
+
                     b.HasKey("Guid")
                         .HasName("pk_image_cache");
 
@@ -1054,6 +1058,10 @@ namespace Catalog.Database.Migrations
                         .HasColumnType("character varying(30)")
                         .HasDefaultValue("Original")
                         .HasColumnName("image_type");
+
+                    b.Property<bool>("IsNearWhite")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_near_white");
 
                     b.Property<int?>("MaterialId")
                         .HasColumnType("integer")

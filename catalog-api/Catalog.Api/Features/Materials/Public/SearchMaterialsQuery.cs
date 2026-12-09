@@ -116,7 +116,10 @@ public sealed record PublicMaterialListItemDto(
 public sealed record PublicMaterialImagesDto(
     [property: Description("Id оригинального изображения")] Guid? Original,
     [property: Description("Id квадратной миниатюры 240 на 240 пикселей")] Guid? Thumbnail240,
-    [property: Description("Id квадратной миниатюры 480 на 480 пикселей")] Guid? Thumbnail480);
+    [property: Description("Id квадратной миниатюры 480 на 480 пикселей")] Guid? Thumbnail480,
+    [property: Description("Центральная область оригинального изображения белая или близкая к белой")] bool OriginalIsNearWhite,
+    [property: Description("Центральная область миниатюры 240 на 240 пикселей белая или близкая к белой")] bool Thumbnail240IsNearWhite,
+    [property: Description("Центральная область миниатюры 480 на 480 пикселей белая или близкая к белой")] bool Thumbnail480IsNearWhite);
 
 public sealed class SearchMaterialsQueryHandler(
     CatalogDbContext dbContext)
@@ -151,7 +154,10 @@ public sealed class SearchMaterialsQueryHandler(
                     Images: new PublicMaterialImagesDto(
                         Original: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Original).OrderBy(image => image.Id).Select(image => (Guid?)image.Guid).FirstOrDefault(),
                         Thumbnail240: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240).OrderBy(image => image.Id).Select(image => (Guid?)image.Guid).FirstOrDefault(),
-                        Thumbnail480: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail480).OrderBy(image => image.Id).Select(image => (Guid?)image.Guid).FirstOrDefault()),
+                        Thumbnail480: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail480).OrderBy(image => image.Id).Select(image => (Guid?)image.Guid).FirstOrDefault(),
+                        OriginalIsNearWhite: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Original).OrderBy(image => image.Id).Select(image => image.IsNearWhite).FirstOrDefault(),
+                        Thumbnail240IsNearWhite: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240).OrderBy(image => image.Id).Select(image => image.IsNearWhite).FirstOrDefault(),
+                        Thumbnail480IsNearWhite: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail480).OrderBy(image => image.Id).Select(image => image.IsNearWhite).FirstOrDefault()),
                     x.Count > 0 && (!x.StroydvorProductId.HasValue || x.StroydvorInStock),
                     x.Comments.Where(comment => comment.IsForClient).OrderBy(comment => comment.Id)
                         .Select(comment => comment.Text).ToArray(),

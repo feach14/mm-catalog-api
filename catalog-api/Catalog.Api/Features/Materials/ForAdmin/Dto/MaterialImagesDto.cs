@@ -28,4 +28,7 @@ public sealed record MaterialImageMetadataDto
 
     [Description("Размер изображения в байтах")]
     public required int Size { get; init; }
+
+    [Description("Центральная область изображения белая или близкая к белой")]
+    public required bool IsNearWhite { get; init; }
 }

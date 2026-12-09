@@ -59,6 +59,21 @@ public class GetMaterialQueryHandler(
                             .Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail480)
                             .OrderBy(image => image.Id)
                             .Select(image => (Guid?)image.Guid)
+                            .FirstOrDefault(),
+                        x.Images
+                            .Where(image => image.ImageType == MaterialImageTypeEnum.Original)
+                            .OrderBy(image => image.Id)
+                            .Select(image => image.IsNearWhite)
+                            .FirstOrDefault(),
+                        x.Images
+                            .Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240)
+                            .OrderBy(image => image.Id)
+                            .Select(image => image.IsNearWhite)
+                            .FirstOrDefault(),
+                        x.Images
+                            .Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail480)
+                            .OrderBy(image => image.Id)
+                            .Select(image => image.IsNearWhite)
                             .FirstOrDefault()),
                     x.Count,
                     x.CommentOnMaterialIsRequired,

@@ -87,7 +87,8 @@ public class CreateMaterialCommandHandler(CatalogDbContext dbContext, ICatalogHi
                     Guid = fileFromImgCache.Guid,
                     MaterialId = material.Id,
                     ContentType = fileFromImgCache.ContentType,
-                    ImageType = fileFromImgCache.ImageType
+                    ImageType = fileFromImgCache.ImageType,
+                    IsNearWhite = fileFromImgCache.IsNearWhite
                 }, ct);
 
                 dbContext.ImageCache.RemoveRange(fileFromImgCache);

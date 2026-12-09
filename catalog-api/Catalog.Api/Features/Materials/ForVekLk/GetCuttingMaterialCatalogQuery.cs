@@ -22,6 +22,7 @@ public sealed record CuttingMaterialCatalogItemDto(
     [property: Description("Id категории")] int CategoryId,
     [property: Description("Количество")] int Count,
     [property: Description("GUID миниатюры: 240 пикселей, иначе 480")] Guid? Image,
+    [property: Description("Центральная область миниатюры белая или близкая к белой")] bool IsNearWhite,
     [property: Description("Комментарии для клиента")] string[] ClientComments,
     [property: Description("Материал есть в наличии")] bool InStock,
     [property: Description("Признак цены поставщика; true также при выключенной связи")] bool IsSupplierPrice,
@@ -62,6 +63,13 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                     .OrderBy(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240 ? 0 : 1)
                     .ThenBy(image => image.Id)
                     .Select(image => (Guid?)image.Guid)
+                    .FirstOrDefault(),
+                IsNearWhite = x.Images
+                    .Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240
+                        || image.ImageType == MaterialImageTypeEnum.Thumbnail480)
+                    .OrderBy(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240 ? 0 : 1)
+                    .ThenBy(image => image.Id)
+                    .Select(image => image.IsNearWhite)
                     .FirstOrDefault()
             })
             .ToArrayAsync(ct);
@@ -87,7 +95,7 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                 _ => null
             };
             return new CuttingMaterialCatalogItemDto(x.Id, MaterialNameHelper.GetFullName(x.Material),
-                x.Article, x.CategoryId, x.Count, x.Image, x.ClientComments, x.InStock, x.IsSupplierPrice, price);
+                x.Article, x.CategoryId, x.Count, x.Image, x.IsNearWhite, x.ClientComments, x.InStock, x.IsSupplierPrice, price);
         }).ToArray();
         var categories = categoryGroups
             .Select(x => new CuttingMaterialCatalogCategoryDto(x.Key.CategoryId, x.Key.CategoryName))

@@ -11,4 +11,5 @@ public sealed record ImageCache
     public required string ContentType { get; init; }
     public required byte[] Data { get; init; }
     public required MaterialImageTypeEnum ImageType { get; init; }
+    public required bool IsNearWhite { get; init; }
 }
