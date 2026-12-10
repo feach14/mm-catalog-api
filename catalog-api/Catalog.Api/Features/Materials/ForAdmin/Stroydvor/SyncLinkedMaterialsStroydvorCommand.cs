@@ -19,12 +19,15 @@ public sealed class SyncLinkedMaterialsStroydvorCommandHandler(
 {
     public async Task<SyncLinkedMaterialsStroydvorCommandResult> Handle(SyncLinkedMaterialsStroydvorCommand command, CancellationToken ct)
     {
+        using var logScope = logger.BeginScope("Синхронизация Стройдвора {StroydvorSyncRunId}", Guid.NewGuid());
         var materials = await dbContext.Materials.AsNoTracking()
             .Where(x => x.StroydvorEnabled && x.StroydvorProductId > 0)
             .Select(x => new
             {
                 x.Id,
                 x.Name,
+                x.Count,
+                x.StroydvorInStock,
                 MaterialTypeName = x.MaterialType.Name,
                 Thickness = x.MaterialThickness.Value,
                 x.MaterialSheetSize.Height,
@@ -32,6 +35,11 @@ public sealed class SyncLinkedMaterialsStroydvorCommandHandler(
                 ManufacturerName = x.MaterialManufacturer.Name
             })
             .ToArrayAsync(ct);
+        logger.LogInformation(
+            "Наличие перед синхронизацией Стройдвора: связанных материалов {Total}, в наличии у поставщика {SupplierInStock}, " +
+            "в наличии для клиентов {ClientInStock}, с нулевым количеством {WithoutQuantity}",
+            materials.Length, materials.Count(x => x.StroydvorInStock),
+            materials.Count(x => x.Count > 0 && x.StroydvorInStock), materials.Count(x => x.Count <= 0));
         var succeeded = 0;
         var failed = 0;
 
@@ -58,6 +66,8 @@ public sealed class SyncLinkedMaterialsStroydvorCommandHandler(
             }
         });
 
+        logger.LogInformation("Синхронизация Стройдвора завершена: материалов {Total}, успешно {Succeeded}, с ошибками {Failed}",
+            materials.Length, succeeded, failed);
         return new SyncLinkedMaterialsStroydvorCommandResult(materials.Length, succeeded, failed);
     }
 }

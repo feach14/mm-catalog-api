@@ -135,6 +135,20 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
         }
         await dbContext.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        foreach (var item in items.Where(x => x.Success))
+        {
+            var previous = byId[item.MaterialId];
+            if (previous.StroydvorInStock == item.StroydvorInStock)
+                continue;
+
+            // Report only committed changes; IDs and stock flags do not expose customer data.
+            logger.LogInformation(
+                "Сохранено изменение наличия Стройдвора: материал {MaterialId}, товар поставщика {StroydvorProductId}, " +
+                "прежнее наличие {PreviousInStock}, получено и сохранено {InStock}, " +
+                "предыдущая синхронизация {PreviousSyncAt}, новая синхронизация {SyncedAt}",
+                item.MaterialId, item.StroydvorProductId, previous.StroydvorInStock, item.StroydvorInStock,
+                previous.StroydvorLastSyncAt, item.StroydvorLastSyncAt);
+        }
         return new SyncMaterialsStroydvorCommandResult(items.ToArray());
     }
 
