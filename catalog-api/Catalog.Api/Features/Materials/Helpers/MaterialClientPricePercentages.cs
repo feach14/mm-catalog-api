@@ -23,9 +23,13 @@ public sealed record MaterialClientPricePercentages(
     {
         var basePrice = supplierPrice > 0 ? supplierPrice : price;
         return new MaterialClientPricesDto(
-            basePrice * (1m + PrivateClientPercentage / 100m),
-            basePrice * (1m + WholesaleClientPercentage / 100m),
-            basePrice * (1m + IndividualClientPercentage / 100m),
+            ClientPrice(basePrice, PrivateClientPercentage),
+            ClientPrice(basePrice, WholesaleClientPercentage),
+            ClientPrice(basePrice, IndividualClientPercentage),
             PrivateClientPercentage, WholesaleClientPercentage, IndividualClientPercentage);
     }
+
+    // Цена листа для клиента выдаётся в целых рублях: округляется итог после наценки, базовые цены не меняются.
+    private static decimal ClientPrice(decimal basePrice, int percentage) =>
+        decimal.Round(basePrice * (1m + percentage / 100m), 0, MidpointRounding.AwayFromZero);
 }
