@@ -13,7 +13,10 @@ public sealed record CloneMaterialCommand(int Id) : ICommand<CloneMaterialComman
 public sealed record CloneMaterialCommandResult(
     [property: Description("Id копии материала")] int NewMaterialId);
 
-public sealed class CloneMaterialCommandHandler(CatalogDbContext dbContext, ICatalogHistoryWriter historyWriter)
+public sealed class CloneMaterialCommandHandler(
+    CatalogDbContext dbContext,
+    ICatalogHistoryWriter historyWriter,
+    TimeProvider timeProvider)
     : ICommandHandler<CloneMaterialCommand, CloneMaterialCommandResult>
 {
     public async Task<CloneMaterialCommandResult> Handle(CloneMaterialCommand command, CancellationToken ct)
@@ -80,6 +83,7 @@ public sealed class CloneMaterialCommandHandler(CatalogDbContext dbContext, ICat
                 CommentOnMaterialIsRequired = source.CommentOnMaterialIsRequired,
                 AllowSecondItemInOrder = source.AllowSecondItemInOrder,
                 Price = source.Price,
+                PricesChangedAt = timeProvider.GetUtcNow(),
                 StroydvorEnabled = source.StroydvorEnabled,
                 StroydvorProductId = source.StroydvorProductId,
                 StroydvorArticle = source.StroydvorArticle,

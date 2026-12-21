@@ -13,7 +13,10 @@ public sealed record RestoreMaterialCommand(int Id) : ICommand<RestoreMaterialCo
 public sealed record RestoreMaterialCommandResult(
     [property: Description("Успех операции")] bool Success);
 
-public sealed class RestoreMaterialCommandHandler(CatalogDbContext dbContext, ICatalogHistoryWriter historyWriter)
+public sealed class RestoreMaterialCommandHandler(
+    CatalogDbContext dbContext,
+    ICatalogHistoryWriter historyWriter,
+    TimeProvider timeProvider)
     : ICommandHandler<RestoreMaterialCommand, RestoreMaterialCommandResult>
 {
     public async Task<RestoreMaterialCommandResult> Handle(RestoreMaterialCommand command, CancellationToken ct)
@@ -73,6 +76,7 @@ public sealed class RestoreMaterialCommandHandler(CatalogDbContext dbContext, IC
                 CommentOnMaterialIsRequired = source.CommentOnMaterialIsRequired,
                 AllowSecondItemInOrder = source.AllowSecondItemInOrder,
                 Price = source.Price,
+                PricesChangedAt = timeProvider.GetUtcNow(),
                 StroydvorEnabled = source.StroydvorEnabled,
                 StroydvorProductId = source.StroydvorProductId,
                 StroydvorArticle = source.StroydvorArticle,

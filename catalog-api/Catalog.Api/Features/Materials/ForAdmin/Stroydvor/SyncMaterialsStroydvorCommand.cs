@@ -80,6 +80,11 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
         var items = new List<MaterialStroydvorSyncDto>();
         // Network calls finish before row updates. History and snapshot changes commit together.
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        var percentages = materials.Any(x => reads[x.Id].Product is { } product && product.Price != x.StroydvorPrice)
+            ? MaterialClientPricePercentages.From(await dbContext.PricePercentages.AsNoTracking()
+                .Where(percentage => percentage.AppliesTo == PricePercentageTargetEnum.MATERIAL)
+                .ToDictionaryAsync(percentage => percentage.Key, percentage => percentage.Value, ct))
+            : null;
         foreach (var id in command.Ids)
         {
             var material = byId[id];
@@ -95,7 +100,9 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
             }
 
             var product = read.Product!;
-            var price = product.Price;
+            var price = decimal.Round(product.Price, 2, MidpointRounding.AwayFromZero);
+            var pricesChanged = percentages is not null
+                && percentages.GetPrices(material.Price, material.StroydvorPrice) != percentages.GetPrices(material.Price, price);
             var syncedAt = (DateTimeOffset?)timeProvider.GetUtcNow();
             var inStock = product.InStock;
             var article = product.Article ?? material.StroydvorArticle;
@@ -110,12 +117,13 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
                                       && x.MaterialSheetSizeId == material.MaterialSheetSizeId
                                       && x.Name == material.Name && x.Article == material.Article
                                       && x.StroydvorArticle == material.StroydvorArticle
-                                      && x.StroydvorPrice == material.StroydvorPrice
+                                      && x.Price == material.Price && x.StroydvorPrice == material.StroydvorPrice
                                       && x.StroydvorLastSyncAt == material.StroydvorLastSyncAt
                                       && x.StroydvorInStock == material.StroydvorInStock)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(x => x.StroydvorArticle, article)
                     .SetProperty(x => x.StroydvorPrice, price)
+                    .SetProperty(x => x.PricesChangedAt, x => pricesChanged ? syncedAt : x.PricesChangedAt)
                     .SetProperty(x => x.StroydvorLastSyncAt, syncedAt)
                     .SetProperty(x => x.StroydvorInStock, inStock), ct);
             if (changed == 0)
@@ -127,8 +135,12 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
                 continue;
             }
 
-            historyWriter.Add(CatalogHistoryActionTypeEnum.Update, CatalogHistoryEntityTypeEnum.Material, id,
-                $"Материал #{id} «{materialName}»: синхронизирован товар Стройдвора #{material.StroydvorProductId}, артикул «{article ?? "нет"}», цена {price} руб. за лист, наличие: {(inStock ? "есть" : "нет")}.");
+            if (material.StroydvorPrice != price || material.StroydvorInStock != inStock)
+            {
+                historyWriter.Add(CatalogHistoryActionTypeEnum.Update, CatalogHistoryEntityTypeEnum.Material, id,
+                    $"Материал #{id} «{materialName}»: синхронизирован товар Стройдвора #{material.StroydvorProductId}, артикул «{article ?? "нет"}», цена {price} руб. за лист, наличие: {(inStock ? "есть" : "нет")}.");
+            }
+
             items.Add(new MaterialStroydvorSyncDto(id, true, null,
                 material.StroydvorProductId, article, price, syncedAt, inStock,
                 StroydvorProductClient.ProductUrl(material.StroydvorProductId!.Value)));

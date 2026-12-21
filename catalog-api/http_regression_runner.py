@@ -176,7 +176,7 @@ def start_server():
     env = dict(os.environ)
     env["ASPNETCORE_ENVIRONMENT"] = "Development"
     env["ASPNETCORE_URLS"] = API
-    dll = os.path.join(ROOT, "Catalog.Api", "bin", "Debug", "net10.0", "Catalog.Api.dll")
+    dll = os.path.join(ROOT, "Catalog.Api", "bin", "Debug", "net11.0", "Catalog.Api.dll")
     server = subprocess.Popen(["dotnet", dll], cwd=os.path.join(ROOT, "Catalog.Api"), env=env,
                               stdout=server_log, stderr=subprocess.STDOUT)
     for _ in range(60):

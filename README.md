@@ -1,11 +1,11 @@
 # mm-catalog-api
 
-ASP.NET Core API на .NET 10, PostgreSQL и EF Core. Обслуживает Catalog Front,
+ASP.NET Core API на .NET 11, C# 15, PostgreSQL и EF Core 11. Обслуживает Catalog Front,
 публичный каталог, Calculate API и личный кабинет ВЕК.
 
 ## Локальный запуск
 
-Требуются доступная БД `mm-debug`, восстановленные зависимости и общий
+Требуются SDK .NET 11, доступная БД `mm-debug`, восстановленные зависимости и общий
 [development-сертификат](core/DevelopmentCertificates/README.md).
 Из корня репозитория:
 
@@ -67,6 +67,9 @@ Design-time factory имеет собственное подключение п�
 
 ## Публикация
 
+Оба профиля публикуют API для Windows x64 без встроенной среды выполнения.
+На сервере нужен ASP.NET Core Runtime 11 x64, для IIS — Hosting Bundle 11.
+
 ```bash
 dotnet publish catalog-api/Catalog.Api/Catalog.Api.csproj -c Release --no-restore -p:PublishProfile=Main
 dotnet publish catalog-api/Catalog.Api/Catalog.Api.csproj -c Release --no-restore -p:PublishProfile=Vek
@@ -80,6 +83,19 @@ dotnet publish catalog-api/Catalog.Api/Catalog.Api.csproj -c Release --no-restor
 Конфигурация ВЕК — полный файл, а не дополнение к основному. Окружение остаётся
 `Production`; задавать `ASPNETCORE_ENVIRONMENT=Vek` не нужно. Development-конфигурация
 и отдельный `appsettings.Vek.json` не публикуются. Публикуйте в чистую папку.
+
+### Выгрузка цен для 1С
+
+Только в публикации `Vek` доступен анонимный `GET /api/for-1c/materials`.
+Для первой загрузки вызовите его без параметров. В `items` вернутся материалы, видимые в ЛК ВЕК,
+с полями `id`, `name`, `article` и тремя ценами за лист в целых рублях.
+Поле `priceCustom` соответствует типу `CUSTOM` (частный клиент), `priceMebel` — `MEBEL`
+(оптовый клиент), `priceKey` — `KEY` (индивидуальный клиент).
+
+Для последующих загрузок передавайте `dateFrom` в ISO 8601 с часовым поясом, например
+`GET /api/for-1c/materials?dateFrom=2026-12-16T09:00:00Z`. Граница включается.
+Материал возвращается один раз с текущими ценами. Для строк, существовавших до миграции
+`AddMaterialPricesChangedAt`, отслеживание начинается с первого изменения цены.
 
 ## Структура и проверки
 

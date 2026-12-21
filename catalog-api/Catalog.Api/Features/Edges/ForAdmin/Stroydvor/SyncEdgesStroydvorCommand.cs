@@ -93,7 +93,6 @@ public sealed class SyncEdgesStroydvorCommandHandler(
             var syncedAt = (DateTimeOffset?)timeProvider.GetUtcNow();
             var inStock = product.InStock;
             var article = product.Article ?? edge.StroydvorArticle;
-            var priceUnit = edge.SaleUnit.SaleUnitType == EdgeSaleUnitTypeEnum.Roll ? "бухту" : "метр";
             // A binding or identity edited during the supplier request must not receive the old product's price.
             var changed = await dbContext.Edges
                 .Where(x => x.Id == id && x.StroydvorProductId == edge.StroydvorProductId
@@ -120,8 +119,13 @@ public sealed class SyncEdgesStroydvorCommandHandler(
                 continue;
             }
 
-            historyWriter.Add(CatalogHistoryActionTypeEnum.Update, CatalogHistoryEntityTypeEnum.Edge, id,
-                $"Кромка #{id} «{edgeName}»: синхронизирован товар Стройдвора #{edge.StroydvorProductId}, артикул «{article ?? "нет"}», цена {price} руб. за {priceUnit}, наличие: {(inStock ? "есть" : "нет")}.");
+            if (edge.StroydvorPrice != price || edge.StroydvorInStock != inStock)
+            {
+                var priceUnit = edge.SaleUnit.SaleUnitType == EdgeSaleUnitTypeEnum.Roll ? "бухту" : "метр";
+                historyWriter.Add(CatalogHistoryActionTypeEnum.Update, CatalogHistoryEntityTypeEnum.Edge, id,
+                    $"Кромка #{id} «{edgeName}»: синхронизирован товар Стройдвора #{edge.StroydvorProductId}, артикул «{article ?? "нет"}», цена {price} руб. за {priceUnit}, наличие: {(inStock ? "есть" : "нет")}.");
+            }
+
             items.Add(new EdgeStroydvorSyncDto(id, true, null,
                 edge.StroydvorProductId, article, price, syncedAt, inStock,
                 StroydvorProductClient.ProductUrl(edge.StroydvorProductId!.Value)));

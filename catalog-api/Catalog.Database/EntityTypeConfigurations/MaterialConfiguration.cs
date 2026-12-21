@@ -20,6 +20,7 @@ public class MaterialConfiguration : IEntityTypeConfiguration<Material>
         eb.Property(x => x.StroydvorInStock).HasDefaultValue(false);
         eb.Property(x => x.HideInLk).HasDefaultValue(false);
         eb.HasIndex(x => x.StroydvorProductId);
+        eb.HasIndex(x => x.PricesChangedAt);
         eb.Property(x => x.OrderByCol).IsRequired().HasDefaultValue(0);
         eb.HasOne(a => a.Category)
             .WithMany(m => m.Materials)

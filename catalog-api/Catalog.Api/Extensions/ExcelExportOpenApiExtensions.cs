@@ -16,9 +16,9 @@ public static class ExcelExportOpenApiExtensions
                 operation.Responses["200"] = new OpenApiResponse
                 {
                     Description = "Файл Excel",
-                    Content = new Dictionary<string, OpenApiMediaType>
+                    Content = new Dictionary<string, IOpenApiMediaType>
                     {
-                        [ExcelExportFile.ContentType] = new()
+                        [ExcelExportFile.ContentType] = new OpenApiMediaType
                         {
                             Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" }
                         }

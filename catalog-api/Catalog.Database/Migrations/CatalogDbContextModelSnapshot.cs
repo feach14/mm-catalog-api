@@ -773,6 +773,10 @@ namespace Catalog.Database.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("price");
 
+                    b.Property<DateTimeOffset?>("PricesChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("prices_changed_at");
+
                     b.Property<string>("SearchText")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -833,6 +837,9 @@ namespace Catalog.Database.Migrations
                     b.HasIndex("OrderByCol")
                         .IsUnique()
                         .HasDatabaseName("ix_materials_order_by_col");
+
+                    b.HasIndex("PricesChangedAt")
+                        .HasDatabaseName("ix_materials_prices_changed_at");
 
                     b.HasIndex("SearchText")
                         .HasDatabaseName("ix_materials_search_text");

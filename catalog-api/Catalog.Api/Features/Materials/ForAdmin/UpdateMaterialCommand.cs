@@ -1,4 +1,5 @@
 using Catalog.Api.Features.Materials.ForAdmin.Dto;
+using Catalog.Api.Features.Materials.Helpers;
 using Catalog.Api.Services.History;
 using Catalog.Database;
 using Catalog.Database.Entities;
@@ -75,7 +76,8 @@ public sealed record UpdateMaterialCommandResult(
 public class UpdateMaterialCommandHandler(
     CatalogDbContext dbContext,
     IMemoryCache memoryCache,
-    ICatalogHistoryWriter historyWriter) : ICommandHandler<UpdateMaterialCommand, UpdateMaterialCommandResult>
+    ICatalogHistoryWriter historyWriter,
+    TimeProvider timeProvider) : ICommandHandler<UpdateMaterialCommand, UpdateMaterialCommandResult>
 {
     public async Task<UpdateMaterialCommandResult> Handle(UpdateMaterialCommand command, CancellationToken ct)
     {
@@ -128,6 +130,7 @@ public class UpdateMaterialCommandHandler(
         material.CommentOnMaterialIsRequired = command.Material.CommentOnMaterialIsRequired;
         material.AllowSecondItemInOrder = command.Material.AllowSecondItemInOrder;
         material.ExternalLink = command.Material.ExternalLink;
+        var previousBasePrice = MaterialClientPricePercentages.BasePrice(material.Price, material.StroydvorPrice);
         material.Price = command.Material.Price;
         material.StroydvorEnabled = command.Material.StroydvorEnabled;
         if (command.Material.StroydvorProductIdSpecified && material.StroydvorProductId != command.Material.StroydvorProductId)
@@ -157,6 +160,16 @@ public class UpdateMaterialCommandHandler(
             $"Материал #{material.Id} «{material.Name}» изменён: {string.Join(", ", changes)}.");
 
         await MaterialSearchTextHelper.UpdateAsync(dbContext, [material], ct);
+
+        var basePrice = MaterialClientPricePercentages.BasePrice(material.Price, material.StroydvorPrice);
+        if (previousBasePrice != basePrice)
+        {
+            var percentages = MaterialClientPricePercentages.From(await dbContext.PricePercentages.AsNoTracking()
+                .Where(percentage => percentage.AppliesTo == PricePercentageTargetEnum.MATERIAL)
+                .ToDictionaryAsync(percentage => percentage.Key, percentage => percentage.Value, ct));
+            if (percentages.GetPrices(previousBasePrice) != percentages.GetPrices(basePrice))
+                material.PricesChangedAt = timeProvider.GetUtcNow();
+        }
         await dbContext.SaveChangesAsync(ct);
 
         foreach (var imageGuid in replacedImageGuids.Where(x => x.HasValue))

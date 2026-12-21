@@ -40,7 +40,11 @@ public sealed class CreateMaterialModelValidator : AbstractValidator<CreateMater
 
 public sealed record CreateMaterialCommandResult([property: Description("Id материала")] int Id);
 
-public class CreateMaterialCommandHandler(CatalogDbContext dbContext, ICatalogHistoryWriter historyWriter) : ICommandHandler<CreateMaterialCommand, CreateMaterialCommandResult>
+public class CreateMaterialCommandHandler(
+    CatalogDbContext dbContext,
+    ICatalogHistoryWriter historyWriter,
+    TimeProvider timeProvider)
+    : ICommandHandler<CreateMaterialCommand, CreateMaterialCommandResult>
 {
     public async Task<CreateMaterialCommandResult> Handle(CreateMaterialCommand command, CancellationToken ct)
     {
@@ -64,6 +68,7 @@ public class CreateMaterialCommandHandler(CatalogDbContext dbContext, ICatalogHi
                 AllowSecondItemInOrder = command.Material.AllowSecondItemInOrder,
                 ExternalLink = command.Material.ExternalLink,
                 Price = command.Material.Price,
+                PricesChangedAt = timeProvider.GetUtcNow(),
                 StroydvorEnabled = command.Material.StroydvorEnabled,
                 StroydvorProductId = command.Material.StroydvorProductId,
                 HideInLk = command.Material.HideInLk,
