@@ -34,6 +34,8 @@ public sealed class RestoreMaterialCommandHandler(
             }
             if (await dbContext.Materials.AsNoTracking().AnyAsync(material => material.Id == originalMaterialId, ct))
                 throw new BadHttpRequestException("Материал уже существует в целевом списке.");
+            if (!await MaterialArticle.IsAvailableAsync(dbContext, source.Article, null, ct))
+                throw new BadHttpRequestException($"Артикул «{source.Article}» уже занят. Измените артикул архивного материала перед восстановлением.");
             var position = source.OriginalOrderByCol;
             var materials = await dbContext.Materials.OrderBy(material => material.OrderByCol).ToArrayAsync(ct);
             if (materials.Any(material => material.OrderByCol == position))
@@ -69,7 +71,7 @@ public sealed class RestoreMaterialCommandHandler(
                 MaterialTypeId = source.MaterialTypeId,
                 MaterialManufacturerId = source.MaterialManufacturerId,
                 Name = source.Name,
-                Article = source.Article,
+                Article = source.Article.Trim(),
                 MaterialThicknessId = source.MaterialThicknessId,
                 Count = source.Count,
                 ExternalLink = source.ExternalLink,
@@ -93,7 +95,7 @@ public sealed class RestoreMaterialCommandHandler(
             dbContext.Entry(destination).Property(material => material.Id).CurrentValue = source.OriginalMaterialId;
             dbContext.Entry(destination).Property(material => material.Id).IsTemporary = false;
             await MaterialSearchTextHelper.UpdateAsync(dbContext, [destination], ct);
-            await dbContext.SaveChangesAsync(ct);
+            await MaterialArticle.SaveChangesAsync(dbContext, ct);
 
             // Existing child rows keep their identity; only their material owner changes.
             // The source is tracked without children, so deleting it cannot orphan the moved rows in the change tracker.

@@ -170,7 +170,7 @@ public class UpdateMaterialCommandHandler(
             if (percentages.GetPrices(previousBasePrice) != percentages.GetPrices(basePrice))
                 material.PricesChangedAt = timeProvider.GetUtcNow();
         }
-        await dbContext.SaveChangesAsync(ct);
+        await MaterialArticle.SaveChangesAsync(dbContext, ct);
 
         foreach (var imageGuid in replacedImageGuids.Where(x => x.HasValue))
             memoryCache.Remove(imageGuid!.Value);

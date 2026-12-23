@@ -14,8 +14,14 @@ public class MaterialModelValidator : AbstractValidator<MaterialModel>
             .NotEmpty().WithMessage("Не указано название материала")
             .MaximumLength(250).WithMessage("Название материала не должно быть длиннее 250 символов");
         RuleFor(m => m.Article)
+            .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("Не указан артикул материала")
-            .MaximumLength(100).WithMessage("Артикул материала не должен быть длиннее 100 символов");
+            .MaximumLength(100).WithMessage("Артикул материала не должен быть длиннее 100 символов")
+            .MustAsync((article, ct) =>
+            {
+                var routeId = httpContextAccessor.HttpContext?.Request.RouteValues["id"]?.ToString();
+                return MaterialArticle.IsAvailableAsync(dbContext, article, int.TryParse(routeId, out var id) ? id : null, ct);
+            }).WithMessage(MaterialArticle.DuplicateMessage);
         RuleFor(m => m.ExternalLink)
             .MaximumLength(250).WithMessage("Ссылка должна содержать не более 250 символов.");
         RuleFor(m => m.Price).GreaterThan(0).When(m => m.Count > 0).WithMessage("Стоимость материала должна быть больше 0 при количестве больше 0");
@@ -97,7 +103,11 @@ public record MaterialModel
     public required string Name { get; init; }
 
     [Description("Артикул материала")]
-    public required string Article { get; init; }
+    public required string Article
+    {
+        get;
+        init => field = value?.Trim() ?? string.Empty;
+    }
 
     [Description("GUID оригинального изображения")]
     public Guid? Image { get; init; }

@@ -76,7 +76,7 @@ public sealed class CloneMaterialCommandHandler(
                 MaterialTypeId = source.MaterialTypeId,
                 MaterialManufacturerId = source.MaterialManufacturerId,
                 Name = name,
-                Article = source.Article,
+                Article = GetCopyArticle(source.Article, materials),
                 MaterialThicknessId = source.MaterialThicknessId,
                 Count = source.Count,
                 ExternalLink = source.ExternalLink,
@@ -98,7 +98,7 @@ public sealed class CloneMaterialCommandHandler(
             };
             dbContext.Materials.Add(clone);
             await MaterialSearchTextHelper.UpdateAsync(dbContext, [clone], ct);
-            await dbContext.SaveChangesAsync(ct);
+            await MaterialArticle.SaveChangesAsync(dbContext, ct);
 
             foreach (var image in sourceImages)
                 dbContext.MaterialImages.Add(new MaterialImage
@@ -139,9 +139,25 @@ public sealed class CloneMaterialCommandHandler(
 
             historyWriter.Add(CatalogHistoryActionTypeEnum.Create, CatalogHistoryEntityTypeEnum.Material, clone.Id,
                 $"Создан материал #{clone.Id} «{clone.Name}» копированием материала #{source.Id} «{source.Name}»: "
-                + $"изображений {sourceImages.Length}, связей с кромками {sourceLinks.Length}, комментариев {sourceComments.Length}.");
+                + $"артикул {clone.Article}, изображений {sourceImages.Length}, связей с кромками {sourceLinks.Length}, комментариев {sourceComments.Length}.");
             await dbContext.SaveChangesAsync(ct);
             return new CloneMaterialCommandResult(clone.Id);
         }, ct);
+    }
+
+    private static string GetCopyArticle(string article, Material[] materials)
+    {
+        var usedArticles = materials.Select(x => x.Article.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var original = article.Trim();
+        for (var number = 1; ; number++)
+        {
+            var suffix = number == 1 ? "-copy" : $"-copy-{number}";
+            var length = Math.Min(original.Length, 100 - suffix.Length);
+            if (length > 0 && char.IsHighSurrogate(original[length - 1]))
+                length--;
+            var candidate = original[..length] + suffix;
+            if (!usedArticles.Contains(candidate))
+                return candidate;
+        }
     }
 }

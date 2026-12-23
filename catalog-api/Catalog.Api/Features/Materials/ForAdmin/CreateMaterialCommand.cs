@@ -80,7 +80,7 @@ public class CreateMaterialCommandHandler(
 
             await dbContext.Materials.AddAsync(material, ct);
             await MaterialSearchTextHelper.UpdateAsync(dbContext, [material], ct);
-            await dbContext.SaveChangesAsync(ct);
+            await MaterialArticle.SaveChangesAsync(dbContext, ct);
 
             Guid?[] images = [command.Material.Image, command.Material.Thumbnail480, command.Material.Thumbnail240];
             foreach (var imageGuid in images.Where(x => x != null))

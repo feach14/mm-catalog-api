@@ -3,9 +3,11 @@ import argparse
 import copy
 import json
 import os
+import random
 import re
 import socket
 import ssl
+import string
 import subprocess
 import sys
 import tempfile
@@ -637,6 +639,8 @@ def problem(response, label, field=None):
 
 def run_material_search_scenarios(prefix):
     marker = prefix + "-words"
+    # Цифры в суффиксе меняют результаты проверок числового поиска.
+    article_suffix = "-" + "".join(random.choices(string.ascii_lowercase, k=12))
     path = "/api/for-admin/materials"
     rows = {}
 
@@ -673,7 +677,7 @@ def run_material_search_scenarios(prefix):
         model = {
             "categoryId": category_id, "sheetSizeId": sheet_size_id,
             "manufacturerId": manufacturer_id, "materialTypeId": material_type_id,
-            "name": name + " " + marker, "article": article, "count": count,
+            "name": name + " " + marker, "article": article + article_suffix, "count": count,
             "thicknessId": thickness(depth), "price": 123.45, "countTypeEnum": "M2",
             "commentOnMaterialIsRequired": False, "allowSecondItemInOrder": True,
             "hideOnSite": False, "hideInLk": False, "hidePriceOnSite": False
@@ -741,7 +745,7 @@ def run_material_search_scenarios(prefix):
     for symbol in ("%", "_", "\\"):
         check_search(symbol, {code_id})
     mark("SEARCH-02", "Проценты, подчёркивания и обратная косая черта ищутся буквально")
-    rows[code_id].update(name=marker + " Новыйдекор", article="Z-99")
+    rows[code_id].update(name=marker + " Новыйдекор", article="Z-99" + article_suffix)
     expect(request("PUT", f"{path}/{code_id}", rows[code_id], auth=True)[0], 200, "Изменение названия и артикула")
     check_search("Литеральный", set())
     check_search("Новыйдекор 003", set())
@@ -789,14 +793,25 @@ def run_material_search_scenarios(prefix):
     expect(clone_response[0], 200, "Клонирование материала для поиска")
     clone_id = json_body(clone_response)["newMaterialId"]
     created_materials.append(clone_id)
-    rows[clone_id] = dict(rows[white_id], name=rows[white_id]["name"] + " (Копия)")
+    clone_card = json_body(request("GET", f"{path}/{clone_id}", auth=True))
+    equal(clone_card["article"], rows[white_id]["article"] + "-copy", "Копия получает отдельный артикул")
+    rows[clone_id] = dict(rows[white_id], name=clone_card["name"], article=clone_card["article"])
+    duplicate = dict(rows[clone_id], article="  " + rows[white_id]["article"].lower() + "  ")
+    problem(request("POST", path, duplicate, auth=True), "Повтор артикула при создании", "article")
+    problem(request("PUT", f"{path}/{clone_id}", duplicate, auth=True), "Повтор артикула при обновлении", "article")
+    equal(json_body(request("GET", f"{path}/{clone_id}", auth=True))["article"], clone_card["article"],
+          "Отклонённое изменение сохраняет прежний артикул")
     check_search("Белый A-42 ПереименованныйТип", {white_id, clone_id})
     check_search("Копия Белый", {clone_id})
     expect(request("POST", f"{path}/{white_id}/archive", auth=True)[0], 200, "Архивирование материала для поиска")
     check_search("Белый A-42", {clone_id})
+    expect(request("PUT", f"{path}/{clone_id}", duplicate, auth=True)[0], 200, "Артикул архивного материала свободен")
+    problem(request("POST", f"{path}/{white_id}/restore", auth=True), "Восстановление с занятым артикулом")
+    expect(request("PUT", f"{path}/{clone_id}", rows[clone_id], auth=True)[0], 200, "Возврат артикула копии")
     renamed_type["name"] = "ТипПослеАрхива " + marker
     update_relation("material-types", material_type_id, renamed_type)
     expect(request("POST", f"{path}/{white_id}/restore", auth=True)[0], 200, "Восстановление материала для поиска")
+    mark("VAL-13", "Дубли артикулов отклонены при создании, изменении и восстановлении. Копия получила отдельный артикул")
     check_search("Белый A-42 ТипПослеАрхива", {white_id, clone_id})
     check_search("ПереименованныйТип", set())
     mark("SEARCH-14", "Копия получает поисковый текст; архив скрыт, восстановление использует актуальные справочники")
@@ -1233,8 +1248,9 @@ def run_variant_scenarios(prefix, category_id, png):
             before = snapshots(material_id)
             problem(request("PUT", f"/api/for-admin/materials/{material_id}", bad, auth=True), "wrong image type update")
             equal(snapshots(material_id), before, "failed update unchanged")
-            bad.update(name=prefix + "-wrong-type", **{other: None for other in fields if other != field})
-            problem(request("POST", "/api/for-admin/materials", bad, auth=True), "wrong image type create")
+            bad.update(name=prefix + "-wrong-type", article=prefix + "-wrong-type",
+                       **{other: None for other in fields if other != field})
+            problem(request("POST", "/api/for-admin/materials", bad, auth=True), "Неверное назначение изображения при создании", field)
             equal(public_query("search", {"search": bad["name"]})["totalCount"], 0, "rejected create absent")
             file_check(wrong_guid)
         mark("VAR-02", "POST и PUT отклоняют изображения неверного назначения без изменения данных")
@@ -1258,8 +1274,9 @@ def run_variant_scenarios(prefix, category_id, png):
             problem(request("PUT", f"/api/for-admin/materials/{other_id}", bad, auth=True), "foreign thumbnail update")
             equal(snapshots(material_id), before_a, "owner unchanged")
             equal(snapshots(other_id), before_b, "recipient unchanged")
-            bad.update(name=prefix + "-foreign-variant", **{key: None for key in fields if key != field})
-            problem(request("POST", "/api/for-admin/materials", bad, auth=True), "foreign thumbnail create")
+            bad.update(name=prefix + "-foreign-variant", article=prefix + "-foreign-variant",
+                       **{key: None for key in fields if key != field})
+            problem(request("POST", "/api/for-admin/materials", bad, auth=True), "Чужая миниатюра при создании", field)
             equal(public_query("search", {"search": bad["name"]})["totalCount"], 0, "foreign create absent")
             for guid in [model[field], *[other[key] for key in fields]]:
                 file_check(guid)

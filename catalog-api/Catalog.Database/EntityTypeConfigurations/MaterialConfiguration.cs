@@ -10,6 +10,9 @@ public class MaterialConfiguration : IEntityTypeConfiguration<Material>
     {
         eb.HasKey(x => x.Id);
         eb.Property(x => x.Article).IsRequired().HasMaxLength(100);
+        eb.Property<string>("NormalizedArticle").IsRequired()
+            .HasComputedColumnSql("lower(btrim(article))", stored: true);
+        eb.HasIndex("NormalizedArticle").IsUnique();
         eb.Property(x => x.Name).IsRequired().HasMaxLength(250);
         eb.Property(x => x.SearchText).IsRequired().HasDefaultValue(string.Empty);
         eb.HasIndex(x => x.SearchText).HasMethod("gin").HasOperators("gin_trgm_ops");
