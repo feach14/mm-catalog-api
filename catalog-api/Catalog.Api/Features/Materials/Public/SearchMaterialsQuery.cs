@@ -1,5 +1,7 @@
 // ReSharper disable NotAccessedPositionalProperty.Global
 
+using Catalog.Api.Features.Edges.Dto;
+using Catalog.Api.Features.Edges.Helpers;
 using Catalog.Api.Features.Materials.Dto;
 using Catalog.Api.Features.Materials.Helpers;
 using Catalog.Database;
@@ -23,6 +25,8 @@ public sealed record SearchMaterialsQuery(
     [property: Description("ID типов материалов"), FromQuery] int[]? MaterialTypeIds = null,
     [property: Description("Толщины в миллиметрах"), FromQuery] decimal[]? Depths = null,
     [property: Description("ID толщин материалов"), FromQuery] int[]? ThicknessIds = null,
+    [property: Description("Требуемые толщины кромки для распила, мм. Должны подходить все выбранные толщины"), FromQuery] decimal[]? EdgeThicknesses = null,
+    [property: Description("Допустимые статусы кромки. По умолчанию для выбранных толщин подходят складские и заказные кромки"), FromQuery] EdgeAvailabilityEnum[]? EdgeAvailability = null,
     [property: Description("ID форматов листа"), FromQuery] int[]? SheetSizeIds = null,
     [property: Description("Номер страницы, начиная с 1"), FromQuery] int Page = 1,
     [property: Description("Размер страницы от 1 до 100"), FromQuery] int PageSize = 25,
@@ -80,6 +84,10 @@ public sealed class SearchMaterialsQueryValidator : AbstractValidator<SearchMate
         RuleFor(x => x.Depths)
             .Must(values => values is null || values.Length <= 100).WithMessage("Нельзя передать более 100 значений толщины")
             .Must(values => values is null || values.All(value => value > 0)).WithMessage("Толщина должна быть положительным конечным числом");
+        RuleFor(x => x.EdgeThicknesses)
+            .Must(values => values is null || values.All(CuttingEdgeSelection.Thicknesses.Contains))
+            .WithMessage("Для распила можно выбрать кромки толщиной 0,4, 1 или 2 мм");
+        RuleForEach(x => x.EdgeAvailability).IsInEnum().WithMessage("Неизвестный статус кромки");
         RuleFor(x => x.Sort).IsInEnum().WithMessage("Указан неизвестный порядок сортировки");
     }
 
@@ -108,6 +116,7 @@ public sealed record PublicMaterialListItemDto(
     [property: Description("Формат листа")] PropertyDto SheetSize,
     [property: Description("Изображения материала")] PublicMaterialImagesDto Images,
     [property: Description("Материал есть в наличии")] bool InStock,
+    [property: Description("Варианты кромок для распила")] CuttingEdgeOptionDto[] CuttingEdges,
     [property: Description("Комментарии для клиента")] string[] ClientComments,
     [property: Description("Признак цены поставщика; true также при выключенной связи")] bool IsSupplierPrice,
     [property: Description("Цены для клиентов; null при скрытой цене")] MaterialClientPricesDto? ClientPrices
@@ -140,6 +149,7 @@ public sealed class SearchMaterialsQueryHandler(
         var rows = await ordered
             .Skip(offset)
             .Take(query.PageSize)
+            .AsSingleQuery()
             .Select(x => new
             {
                 Material = new PublicMaterialListItemDto(
@@ -159,6 +169,9 @@ public sealed class SearchMaterialsQueryHandler(
                         Thumbnail240IsNearWhite: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240).OrderBy(image => image.Id).Select(image => image.IsNearWhite).FirstOrDefault(),
                         Thumbnail480IsNearWhite: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail480).OrderBy(image => image.Id).Select(image => image.IsNearWhite).FirstOrDefault()),
                     x.Count > 0 && (!x.StroydvorProductId.HasValue || x.StroydvorInStock),
+                    CuttingEdgeSelection.GetOptions(dbContext.MaterialEdgeLinks.AsNoTracking()
+                        .Where(link => link.OwnerMaterialId == x.Id)
+                        .Select(link => new LinkedEdge(link.Edge.Size.Thickness, link.Edge.IsStockItem)).ToArray()),
                     x.Comments.Where(comment => comment.IsForClient).OrderBy(comment => comment.Id)
                         .Select(comment => comment.Text).ToArray(),
                     !x.StroydvorEnabled || x.StroydvorPrice > 0,
@@ -182,7 +195,7 @@ public sealed class SearchMaterialsQueryHandler(
         return new SearchMaterialsQueryResult(items, totalCount, query.Page, query.PageSize);
     }
 
-    private static IQueryable<Material> ApplyFilters(IQueryable<Material> materials, SearchMaterialsQuery query)
+    private IQueryable<Material> ApplyFilters(IQueryable<Material> materials, SearchMaterialsQuery query)
     {
         materials = materials.Where(x => !x.HideOnSite && !x.Category.HideOnSite && !x.MaterialType.HideOnSite);
         materials = MaterialSearchQuery.Apply(materials, query.Search);
@@ -220,6 +233,6 @@ public sealed class SearchMaterialsQueryHandler(
                 ? materials.Where(x => x.Count > 0 && (!x.StroydvorProductId.HasValue || x.StroydvorInStock))
                 : materials.Where(x => x.Count <= 0 || (x.StroydvorProductId.HasValue && !x.StroydvorInStock));
 
-        return materials;
+        return MaterialEdgeQuery.Apply(dbContext, materials, query.EdgeThicknesses, query.EdgeAvailability);
     }
 }

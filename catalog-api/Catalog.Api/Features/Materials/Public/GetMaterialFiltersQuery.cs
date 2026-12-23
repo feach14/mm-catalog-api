@@ -1,5 +1,7 @@
 // ReSharper disable NotAccessedPositionalProperty.Global
 
+using Catalog.Api.Features.Edges.Helpers;
+using Catalog.Api.Features.Materials.Dto;
 using Catalog.Api.Features.Materials.Helpers;
 using Catalog.Database;
 using Catalog.Database.Entities;
@@ -13,6 +15,8 @@ public sealed record GetMaterialFiltersQuery(
     [property: Description("ID типов материалов"), FromQuery] int[]? MaterialTypeIds = null,
     [property: Description("Толщины в миллиметрах"), FromQuery] decimal[]? Depths = null,
     [property: Description("ID толщин материалов"), FromQuery] int[]? ThicknessIds = null,
+    [property: Description("Требуемые толщины кромки для распила, мм. Должны подходить все выбранные толщины"), FromQuery] decimal[]? EdgeThicknesses = null,
+    [property: Description("Допустимые статусы кромки. По умолчанию для выбранных толщин подходят складские и заказные кромки"), FromQuery] EdgeAvailabilityEnum[]? EdgeAvailability = null,
     [property: Description("ID форматов листа"), FromQuery] int[]? SheetSizeIds = null,
     [property: Description("Поиск по словам в названии, артикуле и характеристиках, до 250 символов"), FromQuery] string? Search = null,
     [property: Description("Наличие с учётом количества и доступности у привязанного поставщика"), FromQuery] bool? InStock = null
@@ -61,7 +65,10 @@ public sealed class GetMaterialFiltersQueryValidator : AbstractValidator<GetMate
         RuleFor(x => x.Depths)
             .Must(values => values is null || values.Length <= 100).WithMessage("Нельзя передать более 100 значений толщины")
             .Must(values => values is null || values.All(value => value > 0)).WithMessage("Толщина должна быть положительным конечным числом");
-
+        RuleFor(x => x.EdgeThicknesses)
+            .Must(values => values is null || values.All(CuttingEdgeSelection.Thicknesses.Contains))
+            .WithMessage("Для распила можно выбрать кромки толщиной 0,4, 1 или 2 мм");
+        RuleForEach(x => x.EdgeAvailability).IsInEnum().WithMessage("Неизвестный статус кромки");
     }
 
     private static async Task<bool> AllIdsExist(int[]? ids, IQueryable<int> existingIds, CancellationToken ct)
@@ -78,6 +85,8 @@ public sealed record GetMaterialFiltersQueryResult(
     [property: Description("Типы материалов")] MaterialTypeFilterDto[] MaterialTypes,
     [property: Description("Толщины материалов")] MaterialDepthFilterDto[] Depths,
     [property: Description("Толщины материалов из справочника")] MaterialThicknessFilterDto[] Thicknesses,
+    [property: Description("Толщины кромок для распила")] MaterialEdgeThicknessFilterDto[] EdgeThicknesses,
+    [property: Description("Наличие кромок")] MaterialEdgeAvailabilityFilterDto[] EdgeAvailability,
     [property: Description("Форматы листов")] MaterialSheetSizeFilterDto[] SheetSizes,
     [property: Description("Варианты наличия")] MaterialAvailabilityFilterDto[] Availability);
 
@@ -105,6 +114,14 @@ public sealed record MaterialThicknessFilterDto(
 public sealed record MaterialDepthFilterDto(
     [property: Description("Толщина в миллиметрах")] decimal Value,
     [property: Description("Количество материалов")] int Count);
+
+public sealed record MaterialEdgeThicknessFilterDto(
+    [property: Description("Толщина кромки для распила, мм")] decimal Value,
+    [property: Description("Количество материалов с учётом остальных выбранных толщин кромки")] int Count);
+
+public sealed record MaterialEdgeAvailabilityFilterDto(
+    [property: Description("Статус кромки")] EdgeAvailabilityEnum Value,
+    [property: Description("Количество материалов с таким статусом для выбранных толщин кромки")] int Count);
 
 public sealed record MaterialSheetSizeFilterDto(
     [property: Description("Id формата листа")] int Id,
@@ -211,12 +228,38 @@ public sealed class GetMaterialFiltersQueryHandler(CatalogDbContext dbContext)
         var unavailableCount = await availabilityBase.CountAsync(
             material => material.Count <= 0 || (material.StroydvorProductId.HasValue && !material.StroydvorInStock), ct);
 
+        // Для трёх толщин и трёх статусов из базы возвращается не более 27 сочетаний.
+        // Обе фасеты считаются по одному набору, без загрузки самих материалов.
+        var profiles = await MaterialEdgeQuery.WithEdgeAvailability(dbContext, BaseQuery(query, ExcludedFilterEnum.Edges))
+            .GroupBy(x => new { x.Thin, x.Medium, x.Thick })
+            .Select(group => new { group.Key, Count = group.Count() })
+            .ToArrayAsync(ct);
+        var requiredThicknesses = query.EdgeThicknesses ?? [];
+        var allowed = MaterialEdgeQuery.AllowedStatuses(query.EdgeAvailability);
+        var edgeThicknesses = CuttingEdgeSelection.Thicknesses.Select(value =>
+            new MaterialEdgeThicknessFilterDto(value, CountEdges([.. requiredThicknesses, value], allowed))).ToArray();
+        var edgeAvailability = Enum.GetValues<EdgeAvailabilityEnum>().Select(value =>
+            new MaterialEdgeAvailabilityFilterDto(value, CountEdges(requiredThicknesses, [value]))).ToArray();
+
+        int CountEdges(decimal[] sizes, EdgeAvailabilityEnum[] statuses) =>
+            profiles.Where(profile =>
+            {
+                var edge = profile.Key;
+                if (sizes.Length == 0)
+                    return statuses.Contains(edge.Thin) || statuses.Contains(edge.Medium) || statuses.Contains(edge.Thick);
+                return (!sizes.Contains(0.4m) || statuses.Contains(edge.Thin))
+                    && (!sizes.Contains(1m) || statuses.Contains(edge.Medium))
+                    && (!sizes.Contains(2m) || statuses.Contains(edge.Thick));
+            }).Sum(profile => profile.Count);
+
         return new GetMaterialFiltersQueryResult(
             categories,
             manufacturers,
             materialTypes,
             depths,
             thicknesses,
+            edgeThicknesses,
+            edgeAvailability,
             sheetSizes,
             [
                 new MaterialAvailabilityFilterDto(true, availableCount),
@@ -227,7 +270,7 @@ public sealed class GetMaterialFiltersQueryHandler(CatalogDbContext dbContext)
     private IQueryable<Material> BaseQuery(GetMaterialFiltersQuery query, ExcludedFilterEnum excluded) =>
         ApplyFilters(dbContext.Materials.AsNoTracking(), query, excluded);
 
-    private static IQueryable<Material> ApplyFilters(
+    private IQueryable<Material> ApplyFilters(
         IQueryable<Material> materials,
         GetMaterialFiltersQuery query,
         ExcludedFilterEnum excluded)
@@ -268,7 +311,9 @@ public sealed class GetMaterialFiltersQueryHandler(CatalogDbContext dbContext)
                 ? materials.Where(x => x.Count > 0 && (!x.StroydvorProductId.HasValue || x.StroydvorInStock))
                 : materials.Where(x => x.Count <= 0 || (x.StroydvorProductId.HasValue && !x.StroydvorInStock));
 
-        return materials;
+        return excluded == ExcludedFilterEnum.Edges
+            ? materials
+            : MaterialEdgeQuery.Apply(dbContext, materials, query.EdgeThicknesses, query.EdgeAvailability);
     }
 
     private enum ExcludedFilterEnum
@@ -277,6 +322,7 @@ public sealed class GetMaterialFiltersQueryHandler(CatalogDbContext dbContext)
         Manufacturer,
         MaterialType,
         Depth,
+        Edges,
         SheetSize,
         Availability
     }

@@ -47,10 +47,10 @@ public sealed class GetEdgePriceForCalculateQueryHandler(
 {
     public async Task<GetEdgePriceForCalculateQueryResult> Handle(GetEdgePriceForCalculateQuery query, CancellationToken ct)
     {
+        var thicknesses = CuttingEdgeSelection.MatchingThicknesses(query.Thickness);
         var matches = await dbContext.MaterialEdgeLinks.AsNoTracking()
             .Where(link => link.OwnerMaterialId == query.MaterialId
-                           && (link.Edge.Size.Thickness == query.Thickness
-                               || (query.Thickness == 1m && link.Edge.Size.Thickness == 0.8m))
+                           && thicknesses.Contains(link.Edge.Size.Thickness)
                            && (!query.ForVek || link.Markings.Any(marking => marking.Marking.Name == CalculateMarkingName)))
             .Select(link => new
             {

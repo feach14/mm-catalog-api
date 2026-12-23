@@ -1108,7 +1108,7 @@ def run_search_facet_scenarios(prefix, dimension_base):
     mark("SEARCH-06", "Проверены границы пагинации и защита от переполнения")
     for endpoint in ("search", "filters"):
         public_query(endpoint, {"search": "x" * 250})
-        invalid = [{"search": "x" * 251}]
+        invalid = [{"search": "x" * 251}, {"edgeThicknesses": 0.8}, {"edgeAvailability": "Unknown"}]
         for key, values in choices.items():
             public_query(endpoint, {"search": marker, key: [values[0]] * 100})
             invalid.append({key: [values[0]] * 101})
@@ -1155,7 +1155,6 @@ def run_search_facet_scenarios(prefix, dimension_base):
     facets_check({"search": marker, "categoryIds": [cats[2]], "manufacturerIds": [makers[2]],
                   "sheetSizeIds": [sizes[2]], "depths": [99]})
     mark("FACET-03", "Выбранные значения с нулевыми счётчиками сохранены")
-    facets_check({"search": marker})
     facets_check({"search": marker, "sheetSizeIds": [sizes[1]]})
     search_check({"search": marker, "sheetSizeIds": [sizes[1]]})
     mark("FACET-04", "Скрытый размер отсутствует среди вариантов до выбора, но доступен для поиска")
@@ -1172,6 +1171,29 @@ def run_search_facet_scenarios(prefix, dimension_base):
     facets_check({"search": marker + "-missing"})
     facets_check({"search": marker + "-missing", "categoryIds": [cats[0]]})
     mark("FACET-07", "Проверены пустые группы фильтров и выбранная категория с нулевым счётчиком")
+    facets = facets_check({"search": marker})
+    equal({x["value"]: x["count"] for x in facets["edgeThicknesses"]}, {0.4: 0, 1: 0, 2: 0},
+          "Материалы без привязок не учитываются при выборе толщины кромки")
+    equal({x["value"]: x["count"] for x in facets["edgeAvailability"]},
+          {"InStock": 0, "ToOrder": 0, "Unavailable": len(rows)}, "Отсутствие кромок отличается от заказа у поставщика")
+    equal(public_query("search", {"search": marker, "edgeThicknesses": [1]})["totalCount"], 0,
+          "Без выбора статуса требуется доступная кромка заданной толщины")
+    search_check({"search": marker, "edgeAvailability": ["Unavailable"]})
+    facets = public_query("filters", {"edgeThicknesses": [1]})
+    availability = {x["value"]: x["count"] for x in facets["edgeAvailability"]}
+    for status, stock in (("InStock", True), ("ToOrder", False), ("Unavailable", None)):
+        page = public_query("search", {"edgeThicknesses": [1], "edgeAvailability": [status]})
+        equal(page["totalCount"], availability[status], "Счётчик кромки 1 мм для " + status)
+        for row in page["items"]:
+            edge = next(x for x in row["cuttingEdges"] if x["cuttingThickness"] == 1)
+            equal(edge["isStockItem"], stock, "Статус относится к выбранной толщине кромки")
+    page = public_query("search", {"edgeThicknesses": [0.4, 1], "edgeAvailability": ["InStock", "ToOrder"]})
+    equal(page["totalCount"], next(x["count"] for x in facets["edgeThicknesses"] if x["value"] == 0.4),
+          "Счётчик дополнительной толщины учитывает уже выбранную кромку 1 мм")
+    for row in page["items"]:
+        available = {x["cuttingThickness"] for x in row["cuttingEdges"] if x["edgeThickness"] is not None}
+        assert {0.4, 1} <= available, "У материала должны быть доступны обе выбранные толщины"
+    mark("FACET-08", "Проверены совместный выбор толщин кромки, наличие каждой толщины и счётчики материалов")
     for row in rows:
         expect(delete_material(row["id"])[0], 200, "search fixture cleanup")
     for ids, path, tracked in ((cats, "categories", created_categories), (sizes, "sheet-sizes", created_sheet_sizes),
@@ -1785,15 +1807,20 @@ def run_calculate_scenarios(prefix, user_cookie, manager_cookie, admin_cookie, o
         public_card = json_body(public_response)
         public_fields = {"id", "name", "article", "category", "sheetSize", "manufacturer", "materialType",
                          "thickness", "images", "count", "commentOnMaterialIsRequired", "orderByCol", "clientComments",
-                         "inStock", "isSupplierPrice", "clientPrices"}
-        equal(set(public_card), public_fields, "Прежний полный контракт публичной карточки без kvM/perimetrM")
+                         "inStock", "isSupplierPrice", "clientPrices", "cuttingEdges", "linkedEdges"}
+        equal(set(public_card), public_fields, "Полный контракт публичной карточки с кромками для распила")
+        equal(public_card["linkedEdges"], [], "У нового материала нет привязанных кромок")
+        equal(public_card["cuttingEdges"],
+              [{"cuttingThickness": mm, "edgeThickness": None, "isStockItem": None} for mm in (0.4, 1, 2)],
+              "У нового материала без привязок недоступны все три толщины кромки")
         equal(public_card["clientComments"], [comment["text"] for comment in admin_before["comments"]
                                                 if comment["isForClient"]], "Только клиентские комментарии публичной карточки")
         equal(public_card["inStock"], material_in_stock(admin_before), "Наличие публичной карточки")
         equal(public_card["isSupplierPrice"], material_is_supplier_price(admin_before), "Признак цены публичной карточки")
         equal(public_card["clientPrices"], None if admin_before["hidePriceOnSite"] else admin_before["clientPrices"],
               "Итоговые цены публичной карточки учитывают скрытие")
-        for name in public_fields - {"images", "clientComments", "inStock", "isSupplierPrice", "clientPrices"}:
+        for name in public_fields - {"images", "clientComments", "inStock", "isSupplierPrice", "clientPrices",
+                                     "cuttingEdges", "linkedEdges"}:
             equal(public_card[name], admin_before[name], "Значение публичной карточки: " + name)
         image_fields = {"original", "thumbnail240", "thumbnail480"}
         equal(public_card["images"], {name: admin_before["images"][name] for name in image_fields},
@@ -1806,7 +1833,7 @@ def run_calculate_scenarios(prefix, user_cookie, manager_cookie, admin_cookie, o
         hidden_category_material_id = fixture_materials[3]
         problem(request("GET", f"/api/materials/{hidden_category_material_id}"), "Материал скрытой категории отсутствует в публичной карточке")
         check_material(request("GET", f"{path}/{hidden_category_material_id}"), hidden_category_material_id, models[3])
-        mark("CALC-16", "Публичная карточка сохраняет прежний контракт и скрывает материал/категорию; одиночный Calculate GET остаётся доступным")
+        mark("CALC-16", "Публичная карточка показывает доступность кромок и учитывает видимость материала и категории. Одиночный Calculate GET остаётся доступным")
 
         deleted_id = fixture_materials[0]
         expect(delete_material(deleted_id)[0], 200, "Физическое удаление материала Calculate")
@@ -1985,6 +2012,12 @@ def run_material_client_price_schema_scenario(document):
     edge_schema = schemas["GetEdgePriceForCalculateQueryResult"]
     equal(set(edge_schema["properties"]), edge_fields, "Поля стоимости кромки для Calculate")
     equal(set(edge_schema["required"]), edge_fields, "Обязательные поля стоимости кромки для Calculate")
+    public_prices = schemas["PublicEdgeClientPricesDto"]
+    equal(set(public_prices["properties"]), price_fields, "Публичные цены кромки без наценок")
+    equal(set(public_prices["required"]), price_fields, "Все три цены кромки при открытой цене")
+    field = schemas["PublicMaterialEdgeDto"]["properties"]["clientPrices"]
+    assert "#/components/schemas/PublicEdgeClientPricesDto" in json.dumps(field), "Публичный DTO цен кромки"
+    assert nullable(field), "Цены привязанной кромки могут быть скрыты"
     for name in ("CuttingMaterialCatalogItemDto", "GetCuttingMaterialQueryResult"):
         assert "clientPrices" not in schemas[name]["properties"], "ВЕК не содержит итоговых цен: " + name
     for name in ("GetAllMaterialsQueryItemResult", "PublicMaterialListItemDto", "GetMaterialQueryResult"):
@@ -2183,13 +2216,38 @@ def main():
         properties = schemas[schema_name]["properties"]
         assert "depth" not in properties and "thicknessId" not in properties, schema_name
         assert "PropertyDto" in json.dumps(properties["thickness"]), schema_name
-    mark("DOC-03", "В пяти ответах материала вложенный PropertyDto с обязательными id/name")
-    for endpoint, count in (("search", 11), ("filters", 8)):
+    edge_option = schemas["CuttingEdgeOptionDto"]
+    edge_fields = {"cuttingThickness", "edgeThickness", "isStockItem"}
+    equal(set(edge_option["properties"]), edge_fields, "Поля варианта кромки для распила")
+    equal(set(edge_option["required"]), edge_fields, "Обе толщины и признак склада присутствуют даже при отсутствии кромки")
+    for schema_name in ("GetMaterialQueryResult", "PublicMaterialListItemDto"):
+        schema = schemas[schema_name]
+        assert "cuttingEdges" in schema["required"], "Обязательные варианты кромок в " + schema_name
+        edges = schema["properties"]["cuttingEdges"]
+        equal(edges["type"], "array", "Массив вариантов кромок в " + schema_name)
+        assert "#/components/schemas/CuttingEdgeOptionDto" in json.dumps(edges["items"]), "Общий DTO вариантов кромок"
+    linked_edge = schemas["PublicMaterialEdgeDto"]
+    linked_fields = {"id", "name", "article", "thickness", "width", "manufacturer", "isStockItem", "images",
+                     "sizeName", "saleUnitType", "quantityMultiple", "clientComments", "clientPrices"}
+    equal(set(linked_edge["properties"]), linked_fields, "Публичные данные привязанной кромки")
+    equal(set(linked_edge["required"]), linked_fields, "Обязательные поля привязанной кромки")
+    assert "#/components/schemas/PublicEdgeImagesDto" in json.dumps(linked_edge["properties"]["images"]), "Изображения кромки"
+    for fields in ("properties", "required"):
+        equal(set(schemas["PublicEdgeImagesDto"][fields]), {"original", "thumbnail240"}, "Оригинал и миниатюра кромки")
+    card_schema = schemas["GetMaterialQueryResult"]
+    assert "linkedEdges" in card_schema["required"], "Привязанные кромки в карточке материала"
+    linked_edges = card_schema["properties"]["linkedEdges"]
+    equal(linked_edges["type"], "array", "Массив привязанных кромок")
+    assert "#/components/schemas/PublicMaterialEdgeDto" in json.dumps(linked_edges["items"]), "DTO привязанной кромки"
+    assert "linkedEdges" not in schemas["PublicMaterialListItemDto"]["properties"], "Без подробностей кромок в поиске"
+    mark("DOC-03", "Проверены PropertyDto в пяти ответах материала и варианты кромок в поиске и карточке")
+    for endpoint, count in (("search", 13), ("filters", 10)):
         parameters = openapi_document["paths"]["/api/materials/" + endpoint]["get"]["parameters"]
         equal(len(parameters), count, "Количество query-параметров")
         parameter_names = {parameter["name"][0].lower() + parameter["name"][1:] for parameter in parameters}
-        equal(parameter_names & {"categoryIds", "manufacturerIds", "materialTypeIds", "sheetSizeIds", "thicknessIds", "depths"},
-              {"categoryIds", "manufacturerIds", "materialTypeIds", "sheetSizeIds", "thicknessIds", "depths"}, "Имена параметров множественного выбора")
+        multiple = {"categoryIds", "manufacturerIds", "materialTypeIds", "sheetSizeIds", "thicknessIds", "depths",
+                    "edgeThicknesses", "edgeAvailability"}
+        equal(parameter_names & multiple, multiple, "Имена параметров множественного выбора")
         assert not parameter_names & {"categoryId", "manufacturerId", "sheetSizeId", "thicknessId", "depth", "calculator", "calculators"}, "Старые имена массивов ID в OpenAPI"
         for parameter in parameters:
             assert not parameter.get("required", False), parameter["name"]
@@ -2537,12 +2595,39 @@ def main():
         rows = public_query("search", {"search": prefix, "inStock": str(stock).lower(), "pageSize": 96})["items"]
         equal({x["id"] for x in rows}, {x["id"] for x in all_rows if x["inStock"] == stock},
               "Точное множество наличия в поиске")
+        if material_card["inStock"] == stock:
+            found = next(row for row in rows if row["id"] == m1)
+            equal(found["cuttingEdges"], material_card["cuttingEdges"], "Кромки одного материала в поиске и карточке")
     for endpoint, auth in (("/api/materials", False), ("/api/for-admin/materials", True)):
         baseline = json_body(request("GET", endpoint, auth=auth))
         response = request("GET", endpoint + "?inStock=invalid&thicknessIds=-1", auth=auth)
         expect(response[0], 200, "Полный список не привязывает параметры фильтрации")
         equal(json_body(response), baseline, "Query-параметры не меняют полный список")
     mark("MAT-03C", "Наличие фильтруется в поиске; публичный и административный списки не принимают фильтры")
+
+    linked = public_query("search", {"edgeAvailability": ["InStock", "ToOrder"], "pageSize": 1})["items"]
+    if linked:
+        material_id = linked[0]["id"]
+        card = json_body(request("GET", f"/api/materials/{material_id}"))
+        links = json_body(request("GET", f"/api/for-admin/relations/materials/{material_id}/edges", auth=True))["items"]
+        equal([e["id"] for e in card["linkedEdges"]], [link["edgeId"] for link in links], "Id кромок в порядке привязки")
+        edge = card["linkedEdges"][0]
+        equal(set(edge), linked_fields, "Поля кромки в публичной карточке")
+        source = json_body(request("GET", f'/api/for-admin/edges/{edge["id"]}', auth=True))
+        size = json_body(request("GET", f'/api/for-admin/edges/sizes/{source["sizeId"]}', auth=True))
+        unit = json_body(request("GET", f'/api/for-admin/edges/sale-units/{source["saleUnitId"]}', auth=True))
+        equal(edge["images"], {k: source["images"][k] for k in ("original", "thumbnail240")}, "Изображения кромки")
+        equal(edge["sizeName"], size["name"], "Название размера кромки")
+        assert edge["saleUnitType"] in ("Meter", "Roll"), "Строковая единица продажи кромки"
+        equal((edge["saleUnitType"], edge["quantityMultiple"]), (unit["saleUnitType"], unit["length"]),
+              "Единица продажи и кратность в метрах")
+        equal(edge["clientComments"], [c["text"] for c in source["comments"] if c["isForClient"]],
+              "Только комментарии для клиента")
+        admin_card = json_body(request("GET", f"/api/for-admin/materials/{material_id}", auth=True))
+        prices = None if admin_card["hidePriceOnSite"] else source["clientPrices"]
+        keys = schemas["PublicEdgeClientPricesDto"]["properties"]
+        equal(edge["clientPrices"], None if prices is None else {k: prices[k] for k in keys},
+              "Итоговые цены кромки без наценок с учётом видимости цены материала")
 
     m3_updated = copy.deepcopy(m3_model)
     m3_updated.update({
