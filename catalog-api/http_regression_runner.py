@@ -1670,11 +1670,11 @@ def run_calculate_scenarios(prefix, user_cookie, manager_cookie, admin_cookie, o
     assert re.search("[А-Яа-я]", material_parameter.get("description", "")), "Описание route Id материала"
     material_response_schema = material_operation["responses"]["200"]["content"]["application/json"]["schema"]
     assert "#/components/schemas/GetMaterialForCalculateQueryResult" in json.dumps(material_response_schema), "Схема одиночного ответа Calculate"
-    material_fields = schema_fields("GetMaterialForCalculateQueryResult", {"id", "width", "height", "price", "name", "article", "clientComments", "inStock", "isSupplierPrice", "clientPrices"})
+    material_fields = schema_fields("GetMaterialForCalculateQueryResult", {"id", "width", "height", "thickness", "price", "name", "article", "clientComments", "inStock", "isSupplierPrice", "clientPrices"})
     for name in ("id", "width", "height"):
         field_types = material_fields[name]["type"]
         assert "integer" in (field_types if isinstance(field_types, list) else [field_types]), "Тип поля одиночного ответа включает integer: " + name
-    for name in ("width", "height"):
+    for name in ("width", "height", "thickness"):
         assert "мм" in material_fields[name]["description"], "Единицы измерения " + name
     for schema_name in ("CreateMaterialModel", "UpdateMaterialModel", "GetMaterialForAdminQueryResult"):
         assert not {"kvM", "perimetrM"}.intersection(schemas[schema_name]["properties"]), "Удалённые измерения отсутствуют в схеме " + schema_name
@@ -1736,7 +1736,7 @@ def run_calculate_scenarios(prefix, user_cookie, manager_cookie, admin_cookie, o
         def check_material(response, entity_id, model):
             expect(response[0], 200, "Одиночное чтение материала Calculate")
             body = json_body(response)
-            equal(set(body), {"id", "width", "height", "price", "name", "article", "clientComments", "inStock", "isSupplierPrice", "clientPrices"},
+            equal(set(body), {"id", "width", "height", "thickness", "price", "name", "article", "clientComments", "inStock", "isSupplierPrice", "clientPrices"},
                   "Поля одиночного ответа Calculate")
             equal(body["clientComments"], [], "Нет комментариев у нового материала")
             equal(body["clientPrices"], all_rows[entity_id]["clientPrices"], "Итоговые цены Calculate совпадают с каталогом")
@@ -1744,6 +1744,7 @@ def run_calculate_scenarios(prefix, user_cookie, manager_cookie, admin_cookie, o
             equal(body["isSupplierPrice"], False, "Новый материал использует нашу цену")
             assert type(body["id"]) is int, "Id одиночного материала — число integer"
             equal(body["id"], entity_id, "Id одиночного материала")
+            equal(thickness_ids.get(body["thickness"]), model["thicknessId"], "Толщина плиты в мм")
             for name in ("width", "height"):
                 assert type(body[name]) is int, "Размер плиты передан целым числом: " + name
                 equal(body[name], sheet_size_rows[model["sheetSizeId"]][name], "Размер плиты в мм: " + name)

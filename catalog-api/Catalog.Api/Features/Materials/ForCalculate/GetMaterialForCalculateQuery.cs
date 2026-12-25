@@ -12,6 +12,7 @@ public sealed record GetMaterialForCalculateQueryResult(
     [property: Description("Id")] int Id,
     [property: Description("Ширина плиты, мм")] int Width,
     [property: Description("Высота плиты, мм")] int Height,
+    [property: Description("Толщина плиты, мм")] decimal Thickness,
     [property: Description("Стоимость листа, руб.: цена Стройдвора, если больше нуля, иначе ручная")] decimal Price,
     [property: Description("Название")] string Name,
     [property: Description("Артикул")] string Article,
@@ -71,7 +72,7 @@ public sealed class GetMaterialForCalculateQueryHandler(
         var percentages = MaterialClientPricePercentages.From(await dbContext.PricePercentages.AsNoTracking()
                 .Where(percentage => percentage.AppliesTo == PricePercentageTargetEnum.MATERIAL)
                 .ToDictionaryAsync(percentage => percentage.Key, percentage => percentage.Value, ct));
-        return new GetMaterialForCalculateQueryResult(material.Id, material.Width, material.Height, material.Price,
+        return new GetMaterialForCalculateQueryResult(material.Id, material.Width, material.Height, material.Thickness, material.Price,
             MaterialNameHelper.GetFullName(material.Name, material.MaterialTypeName, material.Thickness,
                 material.Height, material.Width, material.ManufacturerName), material.Article, clientComments, material.InStock, material.IsSupplierPrice,
             percentages.GetPrices(material.Price, 0));
