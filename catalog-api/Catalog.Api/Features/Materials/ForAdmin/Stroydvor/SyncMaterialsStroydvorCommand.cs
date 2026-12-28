@@ -63,7 +63,7 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
             }
             if (!StroydvorMaterialScope.IsEligible(material.MaterialType.Name))
             {
-                var error = $"Материал #{material.Id} «{MaterialNameHelper.GetFullName(material)}» не относится к ЛДСП, ЛМДФ или ХДФ для Стройдвора.";
+                var error = $"Синхронизация материала #{material.Id} «{MaterialNameHelper.GetFullName(material)}» со Стройдвором запрещена для типа «{material.MaterialType.Name}».";
                 LogSyncFailure(material, error);
                 throw new BadHttpRequestException(error);
             }
@@ -169,13 +169,14 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
         var product = read.Product;
         var error = read.Error;
         var logDetails = read.LogDetails;
+        string? productMaterialType = null;
         if (product is not null)
         {
             var size = material.MaterialSheetSize;
-            if (product.MaterialType != StroydvorMaterialScope.GetMaterialType(material.MaterialType.Name))
+            if (!StroydvorMaterialScope.MatchesProduct(material.MaterialType.Name, product.Name, out productMaterialType))
             {
-                error = $"Тип материала на карточке Стройдвора — «{StroydvorMaterialScope.GetMaterialTypeName(product.MaterialType)}», у нашего материала — «{material.MaterialType.Name}». Проверьте привязку.";
-                logDetails = $"Тип: у нас «{material.MaterialType.Name}», в Стройдворе «{StroydvorMaterialScope.GetMaterialTypeName(product.MaterialType)}».";
+                error = $"Тип материала на карточке Стройдвора — «{productMaterialType}», у нашего материала — «{material.MaterialType.Name}». Проверьте привязку.";
+                logDetails = $"Тип: у нас «{material.MaterialType.Name}», в Стройдворе «{productMaterialType}».";
             }
             else if (product.ThicknessMm is not null && product.ThicknessMm != material.MaterialThickness.Value)
             {
@@ -193,11 +194,11 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
                 return read;
         }
 
-        LogSyncFailure(material, logDetails is null ? error : $"{error} {logDetails}", product);
+        LogSyncFailure(material, logDetails is null ? error : $"{error} {logDetails}", product, productMaterialType);
         return product is null ? read : new StroydvorProductReadResult(null, error, logDetails);
     }
 
-    private void LogSyncFailure(Material material, string? error, StroydvorProductData? product = null) =>
+    private void LogSyncFailure(Material material, string? error, StroydvorProductData? product = null, string? productMaterialType = null) =>
         logger.LogError(
             "Не удалось синхронизировать материал #{MaterialId} «{MaterialName}», артикул «{MaterialArticle}», с товаром Стройдвора #{StroydvorProductId}. Причина: {SyncError} " +
             "Тип: у нас «{MaterialType}», в Стройдворе «{StroydvorMaterialType}». " +
@@ -205,7 +206,7 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
             "Формат: у нас {MaterialHeight}×{MaterialWidth} мм, в Стройдворе {StroydvorHeight}×{StroydvorWidth} мм. " +
             "Карточка Стройдвора «{StroydvorProductName}», артикул «{StroydvorArticle}».",
             material.Id, MaterialNameHelper.GetFullName(material), material.Article, material.StroydvorProductId, error,
-            material.MaterialType.Name, product is null ? null : StroydvorMaterialScope.GetMaterialTypeName(product.MaterialType),
+            material.MaterialType.Name, productMaterialType,
             material.MaterialThickness.Value, product?.ThicknessMm,
             material.MaterialSheetSize.Height, material.MaterialSheetSize.Width, product?.Height, product?.Width,
             product?.Name, product?.Article);

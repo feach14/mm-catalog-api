@@ -99,6 +99,23 @@ await using (var scope = app.Services.CreateAsyncScope())
         app.Logger.LogInformation("Заполнен поисковый текст материалов: {Count}", updated);
 }
 await app.DataProtectionInit();
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var request = context.Request;
+        var isPublicData = (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+            && context.Response.StatusCode is >= 200 and < 300 or StatusCodes.Status304NotModified
+            && context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null
+            && (request.Path.StartsWithSegments("/api/materials")
+                || request.Path.StartsWithSegments("/api/edges"));
+
+        if (!isPublicData)
+            context.Response.Headers["X-Robots-Tag"] = "noindex";
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
 app.UseCompactMaterialsResponseCompression();
 app.UseWhen(
     context => !context.Request.Path.StartsWithSegments("/api/materials/images")

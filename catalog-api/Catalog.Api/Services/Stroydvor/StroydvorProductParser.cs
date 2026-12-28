@@ -9,7 +9,6 @@ public sealed record StroydvorProductData(
     string? Article,
     bool InStock,
     string Name,
-    StroydvorMaterialTypeEnum MaterialType,
     decimal? ThicknessMm,
     int? Height,
     int? Width);
@@ -45,11 +44,8 @@ public static partial class StroydvorProductParser
         var main = First(root, node => node.HasClass("pdp-main"))
                    ?? throw new InvalidDataException("Не найдена основная карточка товара Стройдвора.");
         var name = Text(First(main, node => node.Tag == "h1" && !node.IsRelated));
-        var materialTypeToken = name?.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        var materialType = StroydvorMaterialScope.GetMaterialType(materialTypeToken);
-        if (string.IsNullOrWhiteSpace(name) || materialType is null)
-            throw InvalidProduct("Карточка Стройдвора не относится к ЛДСП, ЛМДФ или ХДФ.",
-                $"Тип материала Стройдвора: «{materialTypeToken ?? "не указан"}», ожидался ЛДСП, ЛМДФ или ХДФ. Название карточки: «{name ?? "не указано"}».");
+        if (string.IsNullOrWhiteSpace(name))
+            throw InvalidProduct("В карточке Стройдвора не указано название материала.", "Не найден заголовок товара.");
 
         var priceMeta = First(main, node => node.Tag == "meta" && node.HasItemProp("price") && !node.IsRelated);
         var cart = First(main, node => node.Attribute("product_id") == productId.ToString(CultureInfo.InvariantCulture)
@@ -94,7 +90,7 @@ public static partial class StroydvorProductParser
             throw InvalidProduct("В карточке Стройдвора расходится толщина в названии и характеристиках.",
                 $"Толщина Стройдвора: в названии {titleThickness.Value} мм, в характеристиках {propertyThickness.Value} мм.");
 
-        return new StroydvorProductData(price.Value, article, InStock(main), name, materialType.Value,
+        return new StroydvorProductData(price.Value, article, InStock(main), name,
             propertyThickness ?? titleThickness, size?.Height, size?.Width);
     }
 

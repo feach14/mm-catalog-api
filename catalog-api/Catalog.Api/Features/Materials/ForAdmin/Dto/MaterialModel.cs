@@ -47,7 +47,7 @@ public class MaterialModelValidator : AbstractValidator<MaterialModel>
 
                 return StroydvorMaterialScope.IsEligible(materialTypeName);
             })
-            .WithMessage("Привязка к Стройдвору разрешена только для ЛДСП, ЛМДФ и ХДФ. Для другого материала удалите Id товара Стройдвора.");
+            .WithMessage("Привязка к Стройдвору недоступна для типов «Столешки», «Столешницы» и «Архив». Удалите ID товара Стройдвора.");
         RuleFor(m => m.CategoryId)
             .Cascade(CascadeMode.Stop)
             .GreaterThan(0).WithMessage("Не указана категория(коллекция) материала")

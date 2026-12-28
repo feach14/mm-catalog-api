@@ -885,9 +885,10 @@ def run_material_supplier_toggle_only():
     mark("MATERIAL-SUPPLIER-01", "Галка описана одним именем stroydvorEnabled во входных, полных и compact схемах")
 
     material_types = read(path + "/material-types")["items"]
+    excluded_types = {"СТОЛЕШКА", "СТОЛЕШКИ", "СТОЛЕШНИЦА", "СТОЛЕШНИЦЫ", "АРХИВ"}
     eligible = [row for row in material_types if not row.get("hideOnSite", False)
-                and row["name"].strip().upper() in {"ЛДСП", "ЛМДФ", "ХДФ", "LDSP", "LMDF", "HDF"}]
-    assert eligible, "Для проверки нужен видимый справочный тип ЛДСП, ЛМДФ или ХДФ"
+                and row["name"].strip() and row["name"].strip().upper() not in excluded_types]
+    assert eligible, "Для проверки нужен видимый тип материала, доступный для привязки к Стройдвору"
     thicknesses = read(path + "/thicknesses")["items"]
     assert thicknesses, "Для проверки нужна существующая толщина материала"
     category_id = create_category(run_prefix + "-категория")
