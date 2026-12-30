@@ -2222,7 +2222,7 @@ def main():
     edge_fields = {"cuttingThickness", "edgeThickness", "isStockItem"}
     equal(set(edge_option["properties"]), edge_fields, "Поля варианта кромки для распила")
     equal(set(edge_option["required"]), edge_fields, "Обе толщины и признак склада присутствуют даже при отсутствии кромки")
-    for schema_name in ("GetMaterialQueryResult", "PublicMaterialListItemDto"):
+    for schema_name in ("GetMaterialQueryResult", "PublicMaterialListItemDto", "CuttingMaterialCatalogItemDto"):
         schema = schemas[schema_name]
         assert "cuttingEdges" in schema["required"], "Обязательные варианты кромок в " + schema_name
         edges = schema["properties"]["cuttingEdges"]
@@ -2233,7 +2233,11 @@ def main():
                      "sizeName", "saleUnitType", "quantityMultiple", "clientComments", "clientPrices"}
     equal(set(linked_edge["properties"]), linked_fields, "Публичные данные привязанной кромки")
     equal(set(linked_edge["required"]), linked_fields, "Обязательные поля привязанной кромки")
-    assert "#/components/schemas/PublicEdgeImagesDto" in json.dumps(linked_edge["properties"]["images"]), "Изображения кромки"
+    for schema_name in ("PublicMaterialEdgeDto", "CuttingMaterialEdgeDto"):
+        schema = schemas[schema_name]
+        assert {"manufacturer", "images"}.issubset(schema["required"]), "Производитель и изображения в " + schema_name
+        assert "#/components/schemas/PublicEdgeImagesDto" in json.dumps(schema["properties"]["images"]), "Изображения кромки"
+    assert {"displayName", "cuttingThickness"}.issubset(schemas["CuttingMaterialEdgeDto"]["required"]), "Кромка для ЛК"
     for fields in ("properties", "required"):
         equal(set(schemas["PublicEdgeImagesDto"][fields]), {"original", "thumbnail240"}, "Оригинал и миниатюра кромки")
     card_schema = schemas["GetMaterialQueryResult"]
@@ -2242,7 +2246,8 @@ def main():
     equal(linked_edges["type"], "array", "Массив привязанных кромок")
     assert "#/components/schemas/PublicMaterialEdgeDto" in json.dumps(linked_edges["items"]), "DTO привязанной кромки"
     assert "linkedEdges" not in schemas["PublicMaterialListItemDto"]["properties"], "Без подробностей кромок в поиске"
-    mark("DOC-03", "Проверены PropertyDto в пяти ответах материала и варианты кромок в поиске и карточке")
+    assert "edges" not in schemas["CuttingMaterialCatalogItemDto"]["properties"], "Без подробностей кромок в каталоге ЛК"
+    mark("DOC-03", "Проверены PropertyDto в пяти ответах материала и варианты кромок на сайте и в ЛК")
     for endpoint, count in (("search", 13), ("filters", 10)):
         parameters = openapi_document["paths"]["/api/materials/" + endpoint]["get"]["parameters"]
         equal(len(parameters), count, "Количество query-параметров")
@@ -2607,6 +2612,9 @@ def main():
         equal(json_body(response), baseline, "Query-параметры не меняют полный список")
     mark("MAT-03C", "Наличие фильтруется в поиске; публичный и административный списки не принимают фильтры")
 
+    lk_items = json_body(request("GET", "/api/for-vek-lk/materials", auth=True))["items"]
+    lk_options = {row["id"]: row["cuttingEdges"] for row in lk_items}
+    equal(lk_options[m1], material_card["cuttingEdges"], "Материал без кромок в каталоге ЛК и на сайте")
     linked = public_query("search", {"edgeAvailability": ["InStock", "ToOrder"], "pageSize": 1})["items"]
     if linked:
         material_id = linked[0]["id"]
@@ -2615,6 +2623,25 @@ def main():
         equal([e["id"] for e in card["linkedEdges"]], [link["edgeId"] for link in links], "Id кромок в порядке привязки")
         edge = card["linkedEdges"][0]
         equal(set(edge), linked_fields, "Поля кромки в публичной карточке")
+        lk_card = json_body(request("GET", f"/api/for-vek-lk/materials/{material_id}", auth=True))
+        equal({e["id"] for e in lk_card["edges"]}, {e["id"] for e in card["linkedEdges"]}, "Все привязки в ЛК")
+        expected_options = []
+        expected_sizes = {e["id"]: None for e in lk_card["edges"]}
+        for mm, sizes in ((0.4, (0.4,)), (1, (0.8, 1)), (2, (2,))):
+            matches = [e for e in lk_card["edges"] if e["thickness"] in sizes
+                       and any(mark["name"] == "Век ЛК" for mark in e["markings"])]
+            match = matches[0] if len(matches) == 1 else {}
+            if match:
+                expected_sizes[match["id"]] = mm
+            expected_options.append({"cuttingThickness": mm, "edgeThickness": match.get("thickness"),
+                                     "isStockItem": match.get("isStockItem")})
+        equal({e["id"]: e["cuttingThickness"] for e in lk_card["edges"]}, expected_sizes, "Подбор кромки для ЛК")
+        if material_id in lk_options:
+            equal(lk_options[material_id], expected_options, "Варианты кромок в каталоге ЛК")
+        lk_edge = next(item for item in lk_card["edges"] if item["id"] == edge["id"])
+        equal(lk_edge["displayName"], edge["name"], "Название кромки без добавления размера и пометки склада")
+        for field in ("manufacturer", "images", "thickness", "isStockItem"):
+            equal(lk_edge[field], edge[field], "Кромка в ЛК и на сайте, поле " + field)
         source = json_body(request("GET", f'/api/for-admin/edges/{edge["id"]}', auth=True))
         size = json_body(request("GET", f'/api/for-admin/edges/sizes/{source["sizeId"]}', auth=True))
         unit = json_body(request("GET", f'/api/for-admin/edges/sale-units/{source["saleUnitId"]}', auth=True))

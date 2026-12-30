@@ -119,11 +119,12 @@ public sealed class SyncEdgesStroydvorCommandHandler(
                 continue;
             }
 
-            if (edge.StroydvorPrice != price || edge.StroydvorInStock != inStock)
+            var priceUnit = edge.SaleUnit.SaleUnitType == EdgeSaleUnitTypeEnum.Roll ? "бухту" : "метр";
+            var changes = StroydvorSyncHistory.DescribeChanges(edge.StroydvorPrice, price, priceUnit, edge.StroydvorInStock, inStock);
+            if (changes is not null)
             {
-                var priceUnit = edge.SaleUnit.SaleUnitType == EdgeSaleUnitTypeEnum.Roll ? "бухту" : "метр";
                 historyWriter.Add(CatalogHistoryActionTypeEnum.Update, CatalogHistoryEntityTypeEnum.Edge, id,
-                    $"Кромка #{id} «{edgeName}»: синхронизирован товар Стройдвора #{edge.StroydvorProductId}, артикул «{article ?? "нет"}», цена {price} руб. за {priceUnit}, наличие: {(inStock ? "есть" : "нет")}.");
+                    $"Кромка #{id} · Стройдвор #{edge.StroydvorProductId}\n{changes}\n«{edgeName}»");
             }
 
             items.Add(new EdgeStroydvorSyncDto(id, true, null,

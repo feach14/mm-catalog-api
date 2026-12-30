@@ -6,6 +6,8 @@ internal sealed record LinkedEdge(decimal Thickness, bool IsStockItem);
 
 internal static class CuttingEdgeSelection
 {
+    public const string VekMarkingName = "Век ЛК";
+
     public static decimal[] Thicknesses => [0.4m, 1m, 2m];
 
     public static decimal[] MatchingThicknesses(decimal cuttingThickness) =>

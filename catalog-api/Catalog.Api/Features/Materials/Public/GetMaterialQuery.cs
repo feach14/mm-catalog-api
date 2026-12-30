@@ -45,10 +45,6 @@ public sealed record PublicMaterialEdgeDto(
     [property: Description("Комментарии для клиента")] string[] ClientComments,
     [property: Description("Цены за метр или бухту в рублях. При скрытой цене или неизвестной наценке возвращается null")] PublicEdgeClientPricesDto? ClientPrices);
 
-public sealed record PublicEdgeImagesDto(
-    [property: Description("GUID оригинала")] Guid? Original,
-    [property: Description("GUID миниатюры")] Guid? Thumbnail240);
-
 public sealed record PublicEdgeClientPricesDto(
     [property: Description("Цена для частного клиента")] decimal PrivateClientPrice,
     [property: Description("Цена для оптового клиента")] decimal WholesaleClientPrice,

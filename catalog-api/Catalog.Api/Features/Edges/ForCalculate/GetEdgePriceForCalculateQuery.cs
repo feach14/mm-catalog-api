@@ -51,7 +51,8 @@ public sealed class GetEdgePriceForCalculateQueryHandler(
         var matches = await dbContext.MaterialEdgeLinks.AsNoTracking()
             .Where(link => link.OwnerMaterialId == query.MaterialId
                            && thicknesses.Contains(link.Edge.Size.Thickness)
-                           && (!query.ForVek || link.Markings.Any(marking => marking.Marking.Name == CalculateMarkingName)))
+                           && (!query.ForVek || link.Markings.Any(marking =>
+                               marking.Marking.Name == CuttingEdgeSelection.VekMarkingName)))
             .Select(link => new
             {
                 Price = link.Edge.StroydvorPrice > 0 ? link.Edge.StroydvorPrice : link.Edge.Price,
@@ -96,7 +97,7 @@ public sealed class GetEdgePriceForCalculateQueryHandler(
                 .SingleAsync(ct);
             var materialName = MaterialNameHelper.GetFullName(material.Name, material.MaterialTypeName,
                 material.Thickness, material.Height, material.Width, material.ManufacturerName);
-            var markingDescription = query.ForVek ? $" с маркировкой «{CalculateMarkingName}»" : string.Empty;
+            var markingDescription = query.ForVek ? $" с маркировкой «{CuttingEdgeSelection.VekMarkingName}»" : string.Empty;
 
             if (matches.Length == 0)
             {
@@ -104,7 +105,7 @@ public sealed class GetEdgePriceForCalculateQueryHandler(
                     "Для материала #{MaterialId} «{MaterialName}» недоступна кромка толщиной {Thickness} мм. " +
                     "Требуемая маркировка: «{MarkingName}»; подбор для ВЕК: {ForVek}.",
                     query.MaterialId, materialName, query.Thickness,
-                    query.ForVek ? CalculateMarkingName : "без ограничения по маркировке", query.ForVek);
+                    query.ForVek ? CuttingEdgeSelection.VekMarkingName : "без ограничения по маркировке", query.ForVek);
                 throw new BadHttpRequestException($"Для материала #{query.MaterialId} «{materialName}» недоступна кромка толщиной {query.Thickness} мм{markingDescription}. Выберите другую толщину кромки");
             }
 
@@ -112,7 +113,7 @@ public sealed class GetEdgePriceForCalculateQueryHandler(
                 "Для материала #{MaterialId} «{MaterialName}» найдено несколько кромок толщиной {Thickness} мм. " +
                 "Требуемая маркировка: «{MarkingName}»; подбор для ВЕК: {ForVek}.",
                 query.MaterialId, materialName, query.Thickness,
-                query.ForVek ? CalculateMarkingName : "без ограничения по маркировке", query.ForVek);
+                query.ForVek ? CuttingEdgeSelection.VekMarkingName : "без ограничения по маркировке", query.ForVek);
             throw new BadHttpRequestException($"Для материала #{query.MaterialId} «{materialName}» найдено несколько кромок толщиной {query.Thickness} мм{markingDescription}. Оставьте одну подходящую связь");
         }
 
@@ -127,6 +128,4 @@ public sealed class GetEdgePriceForCalculateQueryHandler(
                 matches[0].SupplierName, matches[0].IncludeSupplierInEdgeName),
             matches[0].QuantityMultiple, matches[0].SaleUnitType, matches[0].ClientComments, clientPrices);
     }
-
-    private const string CalculateMarkingName = "Век ЛК";
 }

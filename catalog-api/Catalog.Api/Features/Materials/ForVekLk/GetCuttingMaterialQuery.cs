@@ -1,3 +1,4 @@
+using Catalog.Api.Features.Edges.Dto;
 using Catalog.Api.Features.Edges.Helpers;
 using Catalog.Api.Features.Materials.Dto;
 using Catalog.Api.Features.Materials.Helpers;
@@ -22,11 +23,15 @@ public sealed record GetCuttingMaterialQueryResult(
 public sealed record CuttingMaterialEdgeDto(
     [property: Description("Id")] int Id,
     [property: Description("Полное название")] string Name,
+    [property: Description("Название без добавления размера и пометки склада")] string DisplayName,
     [property: Description("Артикул")] string Article,
     [property: Description("Стоимость: за метр для Meter, за бухту для Roll, руб.")] decimal Price,
     [property: Description("Толщина, мм")] decimal Thickness,
+    [property: Description("Толщина в заявке на распил, мм. Если кромка недоступна для ЛК, значение равно null")] decimal? CuttingThickness,
     [property: Description("Ширина, мм")] decimal Width,
+    [property: Description("Производитель")] string Manufacturer,
     [property: Description("Складская позиция")] bool IsStockItem,
+    [property: Description("Изображения кромки")] PublicEdgeImagesDto Images,
     [property: Description("Длина бухты или кратность отреза в метрах")] decimal QuantityMultiple,
     [property: Description("Тип: Meter — погонный метр, Roll — бухта"), JsonConverter(typeof(StrictStringEnumConverter))] EdgeSaleUnitTypeEnum SaleUnitType,
     [property: Description("Приоритет связи")] int Priority,
@@ -87,7 +92,13 @@ public sealed class GetCuttingMaterialQueryHandler(CatalogDbContext dbContext)
                 IncludeSupplierInEdgeName = link.Edge.Supplier.IncludeInEdgeName,
                 link.Edge.Size.Thickness,
                 link.Edge.Size.Width,
+                Manufacturer = link.Edge.Manufacturer.Name,
                 link.Edge.IsStockItem,
+                Images = new PublicEdgeImagesDto(
+                    link.Edge.Images.Where(image => image.ImageType == EdgeImageTypeEnum.Original)
+                        .Select(image => (Guid?)image.Guid).SingleOrDefault(),
+                    link.Edge.Images.Where(image => image.ImageType == EdgeImageTypeEnum.Thumbnail240)
+                        .Select(image => (Guid?)image.Guid).SingleOrDefault()),
                 QuantityMultiple = link.Edge.SaleUnit.Length,
                 link.Edge.SaleUnit.SaleUnitType,
                 link.Priority,
@@ -97,10 +108,18 @@ public sealed class GetCuttingMaterialQueryHandler(CatalogDbContext dbContext)
                     .OrderBy(comment => comment.Id).Select(comment => comment.Text).ToArray()
             })
             .ToArrayAsync(ct);
+
+        var vekLinks = links.Where(link => link.Markings.Any(marking => marking.Name == CuttingEdgeSelection.VekMarkingName))
+            .ToArray();
+        var options = CuttingEdgeSelection.GetOptions(vekLinks
+            .Select(link => new LinkedEdge(link.Thickness, link.IsStockItem)).ToArray());
+        var cuttingThicknesses = vekLinks.ToDictionary(link => link.Id,
+            link => options.SingleOrDefault(option => option.EdgeThickness == link.Thickness)?.CuttingThickness);
+
         var edges = links.Select(link => new CuttingMaterialEdgeDto(link.Id,
             EdgeNameHelper.GetFullName(link.Name, link.SizeName, link.IsStockItem,
-                link.SupplierName, link.IncludeSupplierInEdgeName), link.Article, link.Price,
-            link.Thickness, link.Width, link.IsStockItem,
+                link.SupplierName, link.IncludeSupplierInEdgeName), link.Name, link.Article, link.Price,
+            link.Thickness, cuttingThicknesses.GetValueOrDefault(link.Id), link.Width, link.Manufacturer, link.IsStockItem, link.Images,
             link.QuantityMultiple, link.SaleUnitType, link.Priority, link.Markings, link.ClientComments)).ToArray();
 
         var clientComments = await dbContext.MaterialComments.AsNoTracking()

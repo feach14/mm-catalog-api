@@ -1,6 +1,8 @@
 // ReSharper disable NotAccessedPositionalProperty.Global
 
 using System.Security.Claims;
+using Catalog.Api.Features.Edges.Dto;
+using Catalog.Api.Features.Edges.Helpers;
 using Catalog.Api.Features.Materials.Helpers;
 using Catalog.Database;
 using Catalog.Database.Enums;
@@ -23,6 +25,7 @@ public sealed record CuttingMaterialCatalogItemDto(
     [property: Description("Количество")] int Count,
     [property: Description("GUID миниатюры: 240 пикселей, иначе 480")] Guid? Image,
     [property: Description("Центральная область миниатюры белая или близкая к белой")] bool IsNearWhite,
+    [property: Description("Варианты кромок для распила")] CuttingEdgeOptionDto[] CuttingEdges,
     [property: Description("Комментарии для клиента")] string[] ClientComments,
     [property: Description("Материал есть в наличии")] bool InStock,
     [property: Description("Признак цены поставщика; true также при выключенной связи")] bool IsSupplierPrice,
@@ -38,6 +41,7 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
     public async Task<GetCuttingMaterialCatalogQueryResult> Handle(GetCuttingMaterialCatalogQuery query, CancellationToken ct)
     {
         var materials = await dbContext.Materials.AsNoTracking()
+            .AsSplitQuery()
             .Include(x => x.MaterialType)
             .Include(x => x.MaterialThickness)
             .Include(x => x.MaterialSheetSize)
@@ -55,6 +59,10 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                 CategoryName = x.Category.Name,
                 CategoryOrderByCol = x.Category.OrderByCol,
                 x.Count,
+                CuttingEdges = CuttingEdgeSelection.GetOptions(dbContext.MaterialEdgeLinks.AsNoTracking()
+                    .Where(link => link.OwnerMaterialId == x.Id
+                        && link.Markings.Any(marking => marking.Marking.Name == CuttingEdgeSelection.VekMarkingName))
+                    .Select(link => new LinkedEdge(link.Edge.Size.Thickness, link.Edge.IsStockItem)).ToArray()),
                 ClientComments = x.Comments.Where(comment => comment.IsForClient).OrderBy(comment => comment.Id)
                     .Select(comment => comment.Text).ToArray(),
                 Image = x.Images
@@ -95,7 +103,8 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                 _ => null
             };
             return new CuttingMaterialCatalogItemDto(x.Id, MaterialNameHelper.GetFullName(x.Material),
-                x.Article, x.CategoryId, x.Count, x.Image, x.IsNearWhite, x.ClientComments, x.InStock, x.IsSupplierPrice, price);
+                x.Article, x.CategoryId, x.Count, x.Image, x.IsNearWhite, x.CuttingEdges, x.ClientComments,
+                x.InStock, x.IsSupplierPrice, price);
         }).ToArray();
         var categories = categoryGroups
             .Select(x => new CuttingMaterialCatalogCategoryDto(x.Key.CategoryId, x.Key.CategoryName))

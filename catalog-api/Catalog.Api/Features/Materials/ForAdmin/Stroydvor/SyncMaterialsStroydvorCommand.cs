@@ -135,10 +135,11 @@ public sealed class SyncMaterialsStroydvorCommandHandler(
                 continue;
             }
 
-            if (material.StroydvorPrice != price || material.StroydvorInStock != inStock)
+            var changes = StroydvorSyncHistory.DescribeChanges(material.StroydvorPrice, price, "лист", material.StroydvorInStock, inStock);
+            if (changes is not null)
             {
                 historyWriter.Add(CatalogHistoryActionTypeEnum.Update, CatalogHistoryEntityTypeEnum.Material, id,
-                    $"Материал #{id} «{materialName}»: синхронизирован товар Стройдвора #{material.StroydvorProductId}, артикул «{article ?? "нет"}», цена {price} руб. за лист, наличие: {(inStock ? "есть" : "нет")}.");
+                    $"Материал #{id} · Стройдвор #{material.StroydvorProductId}\n{changes}\n«{materialName}»");
             }
 
             items.Add(new MaterialStroydvorSyncDto(id, true, null,
