@@ -38,6 +38,8 @@ public class CatalogDbContext(DbContextOptions<CatalogDbContext> _options) : DbC
     public DbSet<EdgeImage> EdgeImages { get; init; }
     public DbSet<EdgeImageCache> EdgeImageCache { get; init; }
     public DbSet<RelationMarking> RelationMarkings { get; init; }
+    public DbSet<RelationColorRule> RelationColorRules { get; init; }
+    public DbSet<RelationColorRuleMarking> RelationColorRuleMarkings { get; init; }
     public DbSet<MaterialEdgeLink> MaterialEdgeLinks { get; init; }
     public DbSet<MaterialEdgeLinkMarking> MaterialEdgeLinkMarkings { get; init; }
     public DbSet<CatalogChangeHistory> ChangeHistory { get; init; }

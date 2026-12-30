@@ -21,6 +21,9 @@ public sealed class DeleteRelationMarkingCommandHandler(CatalogDbContext dbConte
         if (await dbContext.MaterialEdgeLinkMarkings.AsNoTracking().AnyAsync(x => x.MarkingId == command.Id, ct))
             throw new BadHttpRequestException("Нельзя удалить маркировку, которая используется в связях материалов с кромками.");
 
+        if (await dbContext.RelationColorRuleMarkings.AsNoTracking().AnyAsync(x => x.MarkingId == command.Id, ct))
+            throw new BadHttpRequestException("Нельзя удалить маркировку, которая используется в цветовой индикации связей.");
+
         dbContext.RelationMarkings.Remove(marking);
         historyWriter.Add(
             CatalogHistoryActionTypeEnum.Delete,

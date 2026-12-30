@@ -3,7 +3,9 @@
 using System.Security.Claims;
 using Catalog.Api.Features.Edges.Dto;
 using Catalog.Api.Features.Edges.Helpers;
+using Catalog.Api.Features.Materials.Dto;
 using Catalog.Api.Features.Materials.Helpers;
+using Catalog.Api.Features.Relations;
 using Catalog.Database;
 using Catalog.Database.Enums;
 using Core.BaseEnums;
@@ -59,10 +61,11 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                 CategoryName = x.Category.Name,
                 CategoryOrderByCol = x.Category.OrderByCol,
                 x.Count,
-                CuttingEdges = CuttingEdgeSelection.GetOptions(dbContext.MaterialEdgeLinks.AsNoTracking()
+                LinkedEdges = dbContext.MaterialEdgeLinks.AsNoTracking()
                     .Where(link => link.OwnerMaterialId == x.Id
                         && link.Markings.Any(marking => marking.Marking.Name == CuttingEdgeSelection.VekMarkingName))
-                    .Select(link => new LinkedEdge(link.Edge.Size.Thickness, link.Edge.IsStockItem)).ToArray()),
+                    .Select(link => new LinkedEdge(link.Edge.Size.Thickness, link.Edge.IsStockItem,
+                        link.Markings.Select(marking => new PropertyDto(marking.MarkingId, marking.Marking.Name)).ToArray())).ToArray(),
                 ClientComments = x.Comments.Where(comment => comment.IsForClient).OrderBy(comment => comment.Id)
                     .Select(comment => comment.Text).ToArray(),
                 Image = x.Images
@@ -81,6 +84,7 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                     .FirstOrDefault()
             })
             .ToArrayAsync(ct);
+        var colors = await RelationMarkingColors.LoadAsync(dbContext, ct);
         var priceType = httpContextAccessor.HttpContext?.User.FindFirstValue("price_type");
         var hasClientPrice = priceType is nameof(PriceTypeEnum.CUSTOM) or nameof(PriceTypeEnum.MEBEL) or nameof(PriceTypeEnum.KEY);
         var percentages = materials.Length > 0 && hasClientPrice
@@ -103,7 +107,8 @@ public sealed class GetCuttingMaterialCatalogQueryHandler(CatalogDbContext dbCon
                 _ => null
             };
             return new CuttingMaterialCatalogItemDto(x.Id, MaterialNameHelper.GetFullName(x.Material),
-                x.Article, x.CategoryId, x.Count, x.Image, x.IsNearWhite, x.CuttingEdges, x.ClientComments,
+                x.Article, x.CategoryId, x.Count, x.Image, x.IsNearWhite,
+                CuttingEdgeSelection.GetOptions(x.LinkedEdges, colors), x.ClientComments,
                 x.InStock, x.IsSupplierPrice, price);
         }).ToArray();
         var categories = categoryGroups

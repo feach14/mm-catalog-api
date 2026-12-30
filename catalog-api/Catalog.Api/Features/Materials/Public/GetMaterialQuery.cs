@@ -2,6 +2,7 @@ using Catalog.Api.Features.Edges.Dto;
 using Catalog.Api.Features.Edges.Helpers;
 using Catalog.Api.Features.Materials.Dto;
 using Catalog.Api.Features.Materials.Helpers;
+using Catalog.Api.Features.Relations;
 using Catalog.Database;
 using Catalog.Database.Enums;
 using Core.CQRS;
@@ -43,6 +44,8 @@ public sealed record PublicMaterialEdgeDto(
     [property: Description("Единица продажи (Meter — погонный метр, Roll — бухта)"), JsonConverter(typeof(StrictStringEnumConverter))] EdgeSaleUnitTypeEnum SaleUnitType,
     [property: Description("Длина бухты или кратность отреза в метрах")] decimal QuantityMultiple,
     [property: Description("Комментарии для клиента")] string[] ClientComments,
+    [property: Description("Клиентские маркировки связи с материалом")] PropertyDto[] Markings,
+    [property: Description("Цвет первого правила, все маркировки которого есть у связи, в формате #RRGGBB или null, если совпадений нет")] string? MarkingColor,
     [property: Description("Цены за метр или бухту в рублях. При скрытой цене или неизвестной наценке возвращается null")] PublicEdgeClientPricesDto? ClientPrices);
 
 public sealed record PublicEdgeClientPricesDto(
@@ -133,6 +136,8 @@ public class GetMaterialQueryHandler(
                         QuantityMultiple = link.Edge.SaleUnit.Length,
                         ClientComments = link.Edge.Comments.Where(comment => comment.IsForClient)
                             .OrderBy(comment => comment.Id).Select(comment => comment.Text).ToArray(),
+                        Markings = link.Markings.OrderBy(marking => marking.Marking.OrderByCol)
+                            .Select(marking => new PropertyDto(marking.MarkingId, marking.Marking.Name)).ToArray(),
                         link.Edge.Price,
                         link.Edge.StroydvorPrice
                     }).ToArray(),
@@ -143,6 +148,7 @@ public class GetMaterialQueryHandler(
             .SingleOrDefaultAsync(ct)
             ?? throw new BadHttpRequestException($"Материал с id={query.Id} не найден");
         var hasEdges = row.LinkedEdges.Length > 0;
+        var colors = await RelationMarkingColors.LoadAsync(dbContext, ct);
         var percentages = row.HidePriceOnSite
             ? null
             : await dbContext.PricePercentages.AsNoTracking()
@@ -156,14 +162,17 @@ public class GetMaterialQueryHandler(
             var prices = edgePercentages?.GetPrices(edge.Thickness, edge.Price, edge.StroydvorPrice);
             return new PublicMaterialEdgeDto(edge.EdgeId, edge.Name, edge.Article, edge.Thickness, edge.Width,
                 edge.Manufacturer, edge.IsStockItem, edge.Images, edge.SizeName, edge.SaleUnitType,
-                edge.QuantityMultiple, edge.ClientComments, prices is null ? null : new PublicEdgeClientPricesDto(
-                    prices.PrivateClientPrice, prices.WholesaleClientPrice, prices.IndividualClientPrice));
+                edge.QuantityMultiple, edge.ClientComments,
+                edge.Markings.Where(marking => ClientRelationMarkings.IsVisible(marking.Name)).ToArray(),
+                colors.GetColor(edge.Markings),
+                prices is null ? null : new PublicEdgeClientPricesDto(prices.PrivateClientPrice,
+                    prices.WholesaleClientPrice, prices.IndividualClientPrice));
         }).ToArray();
         return row.Material with
         {
             LinkedEdges = linkedEdges,
             CuttingEdges = CuttingEdgeSelection.GetOptions(linkedEdges
-                .Select(edge => new LinkedEdge(edge.Thickness, edge.IsStockItem)).ToArray()),
+                .Select(edge => new LinkedEdge(edge.Thickness, edge.IsStockItem, edge.Markings)).ToArray(), colors),
             ClientPrices = percentages is null ? null : MaterialClientPricePercentages.From(percentages)
                 .GetPrices(row.Price, row.StroydvorPrice)
         };

@@ -4,6 +4,7 @@ using Catalog.Api.Features.Edges.Dto;
 using Catalog.Api.Features.Edges.Helpers;
 using Catalog.Api.Features.Materials.Dto;
 using Catalog.Api.Features.Materials.Helpers;
+using Catalog.Api.Features.Relations;
 using Catalog.Database;
 using Catalog.Database.Entities;
 using Catalog.Database.Enums;
@@ -169,19 +170,22 @@ public sealed class SearchMaterialsQueryHandler(
                         Thumbnail240IsNearWhite: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail240).OrderBy(image => image.Id).Select(image => image.IsNearWhite).FirstOrDefault(),
                         Thumbnail480IsNearWhite: x.Images.Where(image => image.ImageType == MaterialImageTypeEnum.Thumbnail480).OrderBy(image => image.Id).Select(image => image.IsNearWhite).FirstOrDefault()),
                     x.Count > 0 && (!x.StroydvorProductId.HasValue || x.StroydvorInStock),
-                    CuttingEdgeSelection.GetOptions(dbContext.MaterialEdgeLinks.AsNoTracking()
-                        .Where(link => link.OwnerMaterialId == x.Id)
-                        .Select(link => new LinkedEdge(link.Edge.Size.Thickness, link.Edge.IsStockItem)).ToArray()),
+                    Array.Empty<CuttingEdgeOptionDto>(),
                     x.Comments.Where(comment => comment.IsForClient).OrderBy(comment => comment.Id)
                         .Select(comment => comment.Text).ToArray(),
                     !x.StroydvorEnabled || x.StroydvorPrice > 0,
                     null),
+                LinkedEdges = dbContext.MaterialEdgeLinks.AsNoTracking()
+                    .Where(link => link.OwnerMaterialId == x.Id)
+                    .Select(link => new LinkedEdge(link.Edge.Size.Thickness, link.Edge.IsStockItem,
+                        link.Markings.Select(marking => new PropertyDto(marking.MarkingId, marking.Marking.Name)).ToArray())).ToArray(),
                 x.Price,
                 x.StroydvorPrice,
                 x.HidePriceOnSite
             })
             .ToArrayAsync(ct);
 
+        var colors = await RelationMarkingColors.LoadAsync(dbContext, ct);
         var percentages = rows.Any(row => !row.HidePriceOnSite)
             ? MaterialClientPricePercentages.From(await dbContext.PricePercentages.AsNoTracking()
                 .Where(percentage => percentage.AppliesTo == PricePercentageTargetEnum.MATERIAL)
@@ -189,6 +193,7 @@ public sealed class SearchMaterialsQueryHandler(
             : null;
         var items = rows.Select(row => row.Material with
         {
+            CuttingEdges = CuttingEdgeSelection.GetOptions(row.LinkedEdges, colors),
             ClientPrices = row.HidePriceOnSite ? null : percentages?.GetPrices(row.Price, row.StroydvorPrice)
         }).ToArray();
 

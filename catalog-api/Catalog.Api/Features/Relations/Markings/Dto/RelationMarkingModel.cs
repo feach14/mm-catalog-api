@@ -22,7 +22,15 @@ public sealed class RelationMarkingModelValidator : AbstractValidator<RelationMa
                 string normalizedName = name.Trim().ToLowerInvariant();
                 return !await dbContext.RelationMarkings.AsNoTracking().AnyAsync(
                     x => x.Id != id && EF.Property<string>(x, "NormalizedName") == normalizedName, ct);
-            }).WithMessage("Запись с таким названием уже существует.");
+            }).WithMessage("Запись с таким названием уже существует.")
+            .MustAsync(async (name, ct) =>
+            {
+                if (ClientRelationMarkings.IsVisible(name) ||
+                    !int.TryParse(httpContextAccessor.HttpContext?.Request.RouteValues["id"]?.ToString(), out int id))
+                    return true;
+
+                return !await dbContext.RelationColorRuleMarkings.AsNoTracking().AnyAsync(x => x.MarkingId == id, ct);
+            }).WithMessage("Нельзя сделать служебной маркировку, которая используется в цветовой индикации связей.");
 
         RuleFor(x => x.Description)
             .MaximumLength(2000).WithMessage("Описание не должно быть длиннее 2000 символов");

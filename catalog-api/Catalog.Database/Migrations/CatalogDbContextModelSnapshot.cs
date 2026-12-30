@@ -16,7 +16,7 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223124546_AddUniqueMaterialArticle";
+    public override string LastMigrationId => "20261230152734_AddRelationColorRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1426,6 +1426,75 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Catalog.Database.Entities.RelationColorRule", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Color")
+                    .IsRequired()
+                    .HasMaxLength(7)
+                    .HasColumnType("character varying(7)")
+                    .HasColumnName("color");
+
+                b.Property<string>("MarkingKey")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("marking_key");
+
+                b.Property<int>("OrderByCol")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("order_by_col");
+
+                b.HasKey("Id")
+                    .HasName("pk_relation_color_rules");
+
+                b.HasIndex("MarkingKey")
+                    .IsUnique()
+                    .HasDatabaseName("ix_relation_color_rules_marking_key");
+
+                b.HasIndex("OrderByCol", "Id")
+                    .HasDatabaseName("ix_relation_color_rules_order_by_col_id");
+
+                b.ToTable("relation_color_rules", "catalog");
+            });
+
+        modelBuilder.Entity("Catalog.Database.Entities.RelationColorRuleMarking", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("MarkingId")
+                    .HasColumnType("integer")
+                    .HasColumnName("marking_id");
+
+                b.Property<int>("RuleId")
+                    .HasColumnType("integer")
+                    .HasColumnName("rule_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_relation_color_rule_markings");
+
+                b.HasIndex("MarkingId")
+                    .HasDatabaseName("ix_relation_color_rule_markings_marking_id");
+
+                b.HasIndex("RuleId", "MarkingId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_relation_color_rule_markings_rule_id_marking_id");
+
+                b.ToTable("relation_color_rule_markings", "catalog");
+            });
+
         modelBuilder.Entity("Catalog.Database.Entities.RelationMarking", b =>
             {
                 var id = b.Property<int>("Id")
@@ -1718,6 +1787,23 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("ArchivedMaterial");
 
                 b.Navigation("Material");
+            });
+
+        modelBuilder.Entity("Catalog.Database.Entities.RelationColorRuleMarking", b =>
+            {
+                b.HasOne("Catalog.Database.Entities.RelationMarking", null)
+                    .WithMany()
+                    .HasForeignKey("MarkingId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_relation_color_rule_markings_relation_markings_marking_id");
+
+                b.HasOne("Catalog.Database.Entities.RelationColorRule", null)
+                    .WithMany()
+                    .HasForeignKey("RuleId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_relation_color_rule_markings_relation_color_rules_rule_id");
             });
 
         modelBuilder.Entity("Catalog.Database.Entities.ArchivedMaterial", b =>

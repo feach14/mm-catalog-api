@@ -14,5 +14,6 @@ public enum CatalogHistoryEntityTypeEnum
     EdgeSaleUnit,
     RelationMarking,
     MaterialEdgeRelation,
-    EdgeSupplier
+    EdgeSupplier,
+    RelationColorRule
 }

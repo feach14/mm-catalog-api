@@ -1813,7 +1813,8 @@ def run_calculate_scenarios(prefix, user_cookie, manager_cookie, admin_cookie, o
         equal(set(public_card), public_fields, "Полный контракт публичной карточки с кромками для распила")
         equal(public_card["linkedEdges"], [], "У нового материала нет привязанных кромок")
         equal(public_card["cuttingEdges"],
-              [{"cuttingThickness": mm, "edgeThickness": None, "isStockItem": None} for mm in (0.4, 1, 2)],
+              [{"cuttingThickness": mm, "edgeThickness": None, "isStockItem": None, "markingColor": None}
+               for mm in (0.4, 1, 2)],
               "У нового материала без привязок недоступны все три толщины кромки")
         equal(public_card["clientComments"], [comment["text"] for comment in admin_before["comments"]
                                                 if comment["isForClient"]], "Только клиентские комментарии публичной карточки")
@@ -2048,6 +2049,84 @@ def run_material_client_price_schema_scenario(document):
     mark("PRICE-PERCENTAGE-03", "Схемы GET с фильтром и PUT с обязательным value и ответом 200")
 
 
+def run_relation_color_rule_scenario(prefix, schemas):
+    for name, fields in (("GetRelationColorRulesQueryResult", {"items", "markings"}),
+                         ("RelationColorRuleDto", {"id", "markingIds", "color", "orderByCol"}),
+                         ("ChangeSortingRelationColorRuleCommand", {"id", "direction"}),
+                         ("ChangeSortingRelationColorRuleCommandResult", {"success"}),
+                         ("RelationColorRuleModel", {"markingIds", "color"})):
+        equal(set(schemas[name]["properties"]), fields, "Поля " + name)
+        equal(set(schemas[name]["required"]), fields, "Обязательные поля " + name)
+
+    path = "/api/for-admin/relations/color-rules"
+    markings_path = "/api/for-admin/relations/markings"
+    ids, rules = [], []
+    try:
+        for index in range(4):
+            response = request("POST", markings_path, {"name": f"{prefix}-mark-{index}"}, auth=True)
+            expect(response[0], 200, "Создание тестовой маркировки")
+            ids.append(json_body(response)["id"])
+        options = json_body(request("GET", path, auth=True))["markings"]
+        available = {m["id"] for m in options}
+        assert available.issuperset(ids), "Все новые маркировки доступны для выбора"
+        assert all("".join(m["name"].split()).casefold() != "веклк" for m in options), "Служебная маркировка скрыта"
+        payload = {"markingIds": ids[::-1], "color": "#00ff88"}
+        response = request("POST", path, payload, auth=True)
+        expect(response[0], 200, "Создание правила цветовой индикации")
+        rule_id = json_body(response)["id"]
+        rules.append(rule_id)
+        item_path = f"{path}/{rule_id}"
+        item = json_body(request("GET", item_path, auth=True))
+        order = item["orderByCol"]
+        equal(item, {"id": rule_id, "markingIds": ids, "color": "#00FF88", "orderByCol": order},
+              "Маркировки в порядке справочника")
+        for change in ({"markingIds": []}, {"markingIds": [ids[0], ids[0]]},
+                       {"markingIds": ids, "color": "#000000"}, {"markingIds": ids[:1], "color": "red"}):
+            result = request("POST", path, {**payload, **change}, auth=True)
+            if result[0] == 200:
+                rules.append(json_body(result)["id"])
+            expect(result[0], 400, "Недопустимый набор, дубликат или неверный цвет")
+        expect(request("DELETE", f"{markings_path}/{ids[0]}", auth=True)[0], 400, "Используемая маркировка защищена")
+        updated = {"markingIds": ids[:2], "color": "#000000"}
+        expect(request("PUT", item_path, updated, auth=True)[0], 200, "Изменение правила")
+        equal(json_body(request("GET", item_path, auth=True)), {"id": rule_id, "orderByCol": order, **updated},
+              "Изменение правила сохраняет его приоритет")
+
+        response = request("POST", path, {"markingIds": ids[:1], "color": "#FFFF00"}, auth=True)
+        expect(response[0], 200, "Создание общего правила после составного")
+        general_id = json_body(response)["id"]
+        rules.append(general_id)
+
+        def check_order(expected):
+            items = json_body(request("GET", path, auth=True))["items"]
+            equal([row["id"] for row in items[-2:]], expected, "Приоритет пересекающихся правил")
+            assert items[-2]["orderByCol"] < items[-1]["orderByCol"], "Позиции правил возрастают"
+            for row in items[-2:]:
+                equal(json_body(request("GET", f"{path}/{row['id']}", auth=True)), row,
+                      "Карточка правила совпадает со списком после перестановки")
+
+        check_order([rule_id, general_id])
+        move_path = path + "/change-order-col"
+        for direction in ("DOWN", 1, "invalid"):
+            problem(request("POST", move_path, {"id": general_id, "direction": direction}, auth=True),
+                    "Нельзя опустить последнее правило или указать неверное направление")
+        for direction, expected in (("UP", [general_id, rule_id]), ("DOWN", [rule_id, general_id])):
+            response = request("POST", move_path, {"id": general_id, "direction": direction}, auth=True)
+            expect(response[0], 200, "Изменение приоритета цветового правила")
+            equal(json_body(response), {"success": True}, "Подтверждение смены приоритета")
+            check_order(expected)
+        mark("RELATION-COLOR-03", "Проверены добавление в конец, смена приоритета и границы списка")
+        expect(request("DELETE", item_path, auth=True)[0], 200, "Удаление правила")
+        rules.remove(rule_id)
+        expect(request("GET", item_path, auth=True)[0], 400, "Удалённое правило отсутствует")
+        mark("RELATION-COLOR-01", "Проверены динамический список маркировок, создание, изменение, ограничения и удаление")
+    finally:
+        for rule_id in rules:
+            expect(request("DELETE", f"{path}/{rule_id}", auth=True)[0], 200, "Очистка правила индикации")
+        for marking_id in ids:
+            expect(request("DELETE", f"{markings_path}/{marking_id}", auth=True)[0], 200, "Очистка тестовой маркировки")
+
+
 def run_price_percentage_read_scenario():
     """Целевое чтение локальных процентов и фильтра без изменения данных."""
     path = "/api/for-admin/price-percentages"
@@ -2219,9 +2298,9 @@ def main():
         assert "depth" not in properties and "thicknessId" not in properties, schema_name
         assert "PropertyDto" in json.dumps(properties["thickness"]), schema_name
     edge_option = schemas["CuttingEdgeOptionDto"]
-    edge_fields = {"cuttingThickness", "edgeThickness", "isStockItem"}
+    edge_fields = {"cuttingThickness", "edgeThickness", "isStockItem", "markingColor"}
     equal(set(edge_option["properties"]), edge_fields, "Поля варианта кромки для распила")
-    equal(set(edge_option["required"]), edge_fields, "Обе толщины и признак склада присутствуют даже при отсутствии кромки")
+    equal(set(edge_option["required"]), edge_fields, "Все поля присутствуют даже при отсутствии кромки")
     for schema_name in ("GetMaterialQueryResult", "PublicMaterialListItemDto", "CuttingMaterialCatalogItemDto"):
         schema = schemas[schema_name]
         assert "cuttingEdges" in schema["required"], "Обязательные варианты кромок в " + schema_name
@@ -2230,13 +2309,24 @@ def main():
         assert "#/components/schemas/CuttingEdgeOptionDto" in json.dumps(edges["items"]), "Общий DTO вариантов кромок"
     linked_edge = schemas["PublicMaterialEdgeDto"]
     linked_fields = {"id", "name", "article", "thickness", "width", "manufacturer", "isStockItem", "images",
-                     "sizeName", "saleUnitType", "quantityMultiple", "clientComments", "clientPrices"}
+                     "sizeName", "saleUnitType", "quantityMultiple", "clientComments", "markings", "markingColor", "clientPrices"}
     equal(set(linked_edge["properties"]), linked_fields, "Публичные данные привязанной кромки")
     equal(set(linked_edge["required"]), linked_fields, "Обязательные поля привязанной кромки")
+    for schema_name in ("PublicMaterialEdgeDto", "CuttingMaterialEdgeDto", "CuttingEdgeOptionDto"):
+        schema = schemas[schema_name]
+        assert "markingColor" in schema["required"], "Цвет всегда присутствует в " + schema_name
+        color = schema["properties"]["markingColor"]
+        formats = color.get("type", [])
+        formats = {formats} if isinstance(formats, str) else set(formats)
+        formats.update(part.get("type") for part in color.get("anyOf", []) + color.get("oneOf", []))
+        assert "string" in formats and ("null" in formats or color.get("nullable")), "Цвет или null в " + schema_name
     for schema_name in ("PublicMaterialEdgeDto", "CuttingMaterialEdgeDto"):
         schema = schemas[schema_name]
         assert {"manufacturer", "images"}.issubset(schema["required"]), "Производитель и изображения в " + schema_name
         assert "#/components/schemas/PublicEdgeImagesDto" in json.dumps(schema["properties"]["images"]), "Изображения кромки"
+        markings = schema["properties"]["markings"]
+        equal(markings["type"], "array", "Массив маркировок связи в " + schema_name)
+        assert "#/components/schemas/PropertyDto" in json.dumps(markings["items"]), "DTO маркировки связи"
     assert {"displayName", "cuttingThickness"}.issubset(schemas["CuttingMaterialEdgeDto"]["required"]), "Кромка для ЛК"
     for fields in ("properties", "required"):
         equal(set(schemas["PublicEdgeImagesDto"][fields]), {"original", "thumbnail240"}, "Оригинал и миниатюра кромки")
@@ -2295,6 +2385,7 @@ def main():
         "MaterialEdgeRelationsForAdmin",
         "PricePercentagesForAdmin",
         "MaterialsForVekLk",
+        "RelationColorRulesForAdmin",
     ]
     equal([tag["name"] for tag in openapi_document.get("tags", [])], expected_tag_names,
           "Порядок групп контроллеров в Scalar")
@@ -2307,6 +2398,7 @@ def main():
     admin_cookie = signin(credentials["administrator"], credentials["password"], "administrator")
     cookie = tester_cookie
     run_price_percentage_read_scenario()
+    run_relation_color_rule_scenario(prefix, schemas)
 
     for old_prefix, current_prefix in (("/api/admin/", "/api/for-admin/"),
                                        ("/api/calculate/", "/api/for-calculate/")):
@@ -2625,16 +2717,37 @@ def main():
         equal(set(edge), linked_fields, "Поля кромки в публичной карточке")
         lk_card = json_body(request("GET", f"/api/for-vek-lk/materials/{material_id}", auth=True))
         equal({e["id"] for e in lk_card["edges"]}, {e["id"] for e in card["linkedEdges"]}, "Все привязки в ЛК")
+        expected_markings = {
+            e["id"]: [m for m in e["markings"] if "".join(m["name"].split()).casefold() != "веклк"]
+            for e in lk_card["edges"]
+        }
+        equal({e["id"]: e["markings"] for e in card["linkedEdges"]}, expected_markings,
+              "На сайте только клиентские маркировки каждой связи в порядке справочника")
+        rules = json_body(request("GET", "/api/for-admin/relations/color-rules", auth=True))["items"]
+        expected_colors = {}
+        for edge_id, markings in expected_markings.items():
+            present = {marking["id"] for marking in markings}
+            expected_colors[edge_id] = next((rule["color"] for rule in rules
+                                             if present.issuperset(rule["markingIds"])), None)
+        for edges in (lk_card["edges"], card["linkedEdges"]):
+            equal({e["id"]: e["markingColor"] for e in edges}, expected_colors,
+                  "Цвет первого подходящего правила в порядке списка")
+        equal(linked[0]["cuttingEdges"], card["cuttingEdges"], "Цвет и толщина в поиске и карточке сайта")
         expected_options = []
         expected_sizes = {e["id"]: None for e in lk_card["edges"]}
         for mm, sizes in ((0.4, (0.4,)), (1, (0.8, 1)), (2, (2,))):
+            site_matches = [e for e in card["linkedEdges"] if e["thickness"] in sizes]
+            site_color = expected_colors[site_matches[0]["id"]] if len(site_matches) == 1 else None
+            option = next(x for x in card["cuttingEdges"] if x["cuttingThickness"] == mm)
+            equal(option["markingColor"], site_color, "Цвет выбранной кромки на сайте")
             matches = [e for e in lk_card["edges"] if e["thickness"] in sizes
                        and any(mark["name"] == "Век ЛК" for mark in e["markings"])]
             match = matches[0] if len(matches) == 1 else {}
             if match:
                 expected_sizes[match["id"]] = mm
             expected_options.append({"cuttingThickness": mm, "edgeThickness": match.get("thickness"),
-                                     "isStockItem": match.get("isStockItem")})
+                                     "isStockItem": match.get("isStockItem"),
+                                     "markingColor": expected_colors.get(match.get("id"))})
         equal({e["id"]: e["cuttingThickness"] for e in lk_card["edges"]}, expected_sizes, "Подбор кромки для ЛК")
         if material_id in lk_options:
             equal(lk_options[material_id], expected_options, "Варианты кромок в каталоге ЛК")

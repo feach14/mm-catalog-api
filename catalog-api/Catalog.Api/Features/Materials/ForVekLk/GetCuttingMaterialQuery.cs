@@ -2,6 +2,7 @@ using Catalog.Api.Features.Edges.Dto;
 using Catalog.Api.Features.Edges.Helpers;
 using Catalog.Api.Features.Materials.Dto;
 using Catalog.Api.Features.Materials.Helpers;
+using Catalog.Api.Features.Relations;
 using Catalog.Database;
 using Catalog.Database.Enums;
 using Core.CQRS;
@@ -36,6 +37,7 @@ public sealed record CuttingMaterialEdgeDto(
     [property: Description("Тип: Meter — погонный метр, Roll — бухта"), JsonConverter(typeof(StrictStringEnumConverter))] EdgeSaleUnitTypeEnum SaleUnitType,
     [property: Description("Приоритет связи")] int Priority,
     [property: Description("Маркировки связи с материалом")] PropertyDto[] Markings,
+    [property: Description("Цвет первого правила, все маркировки которого есть у связи, в формате #RRGGBB или null, если совпадений нет")] string? MarkingColor,
     [property: Description("Комментарии для клиента")] string[] ClientComments);
 
 public sealed class GetCuttingMaterialQueryHandler(CatalogDbContext dbContext)
@@ -109,10 +111,11 @@ public sealed class GetCuttingMaterialQueryHandler(CatalogDbContext dbContext)
             })
             .ToArrayAsync(ct);
 
+        var colors = await RelationMarkingColors.LoadAsync(dbContext, ct);
         var vekLinks = links.Where(link => link.Markings.Any(marking => marking.Name == CuttingEdgeSelection.VekMarkingName))
             .ToArray();
         var options = CuttingEdgeSelection.GetOptions(vekLinks
-            .Select(link => new LinkedEdge(link.Thickness, link.IsStockItem)).ToArray());
+            .Select(link => new LinkedEdge(link.Thickness, link.IsStockItem, link.Markings)).ToArray(), colors);
         var cuttingThicknesses = vekLinks.ToDictionary(link => link.Id,
             link => options.SingleOrDefault(option => option.EdgeThickness == link.Thickness)?.CuttingThickness);
 
@@ -120,7 +123,8 @@ public sealed class GetCuttingMaterialQueryHandler(CatalogDbContext dbContext)
             EdgeNameHelper.GetFullName(link.Name, link.SizeName, link.IsStockItem,
                 link.SupplierName, link.IncludeSupplierInEdgeName), link.Name, link.Article, link.Price,
             link.Thickness, cuttingThicknesses.GetValueOrDefault(link.Id), link.Width, link.Manufacturer, link.IsStockItem, link.Images,
-            link.QuantityMultiple, link.SaleUnitType, link.Priority, link.Markings, link.ClientComments)).ToArray();
+            link.QuantityMultiple, link.SaleUnitType, link.Priority, link.Markings,
+            colors.GetColor(link.Markings), link.ClientComments)).ToArray();
 
         var clientComments = await dbContext.MaterialComments.AsNoTracking()
             .Where(comment => comment.IsForClient
